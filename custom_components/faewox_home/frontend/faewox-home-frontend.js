@@ -319,14 +319,15 @@
 
       this.shadowRoot.innerHTML = `
         <style>
-          :host { display: block; }
+          :host { display: block; height: 100%; }
           .card {
             ${bgStyle}
-            padding: 16px 20px;
+            height: 100%; box-sizing: border-box;
+            padding: 14px 20px;
             display: flex;
             flex-direction: ${layout === "stacked" ? "column" : "row"};
             align-items: ${layout === "stacked" ? justify : "center"};
-            justify-content: ${justify};
+            justify-content: ${layout === "stacked" ? "center" : justify};
             gap: ${layout === "horizontal" ? "18px" : layout === "inline" ? "14px" : "4px"};
             flex-wrap: ${layout === "inline" ? "wrap" : "nowrap"};
             font-family: var(--paper-font-body1_-_font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
@@ -1177,4 +1178,423 @@
       preview: true,
     });
   }
+
+  // =========================================================================
+  // 1. Semicircular Arc Thermostat Card (`custom:faewox-thermostat-card`)
+  // =========================================================================
+  class FaewoxThermostatCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._hass = null;
+    }
+
+    static getStubConfig(hass) {
+      const c = hass ? Object.keys(hass.states).find((e) => e.startsWith("climate.")) || "" : "";
+      return { entity: c, name: "Kombi" };
+    }
+
+    setConfig(config) {
+      this._config = Object.assign({ entity: "", name: "" }, config || {});
+      this._render();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      this._render();
+    }
+
+    getCardSize() {
+      return 3;
+    }
+
+    _render() {
+      const cfg = this._config || {};
+      const st = this._hass && cfg.entity ? this._hass.states[cfg.entity] : null;
+      const a = (st && st.attributes) || {};
+      const name = cfg.name || a.friendly_name || "Kombi";
+      const hvac = st ? st.state : "off";
+      const on = hvac !== "off" && hvac !== "unavailable";
+      const heating = hvac === "heat" || a.hvac_action === "heating";
+      const curT = a.current_temperature != null ? Number(a.current_temperature) : null;
+      const tgtT = a.temperature != null ? Number(a.temperature) : 22;
+      const minT = Number(a.min_temp ?? 15);
+      const maxT = Number(a.max_temp ?? 28);
+      const step = Number(a.target_temp_step ?? 0.5);
+      const pct = Math.max(0, Math.min(1, (tgtT - minT) / Math.max(1, maxT - minT)));
+      const arcLen = 251.2; // PI * 80
+      const dashOffset = arcLen * (1 - pct);
+      const accent = heating ? "#FB923C" : on ? "#22E6F5" : "#5A5E66";
+
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host { display: block; }
+          .card {
+            background: #131417; border: 1px solid ${heating ? "rgba(251,146,60,.35)" : "rgba(255,255,255,.07)"};
+            border-radius: 20px; padding: 16px 18px 14px;
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+            color: #ECEDEE;
+          }
+          .hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+          .nm { font-size: 14px; font-weight: 700; display: inline-flex; align-items: center; gap: 7px; }
+          .bdg {
+            font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 99px;
+            background: ${heating ? "rgba(251,146,60,.18)" : on ? "rgba(34,230,245,.14)" : "rgba(255,255,255,.06)"};
+            color: ${accent};
+          }
+          .dial { position: relative; width: 200px; height: 118px; margin: 4px auto 6px; cursor: pointer; }
+          .dial svg { width: 100%; height: 100%; display: block; overflow: visible; }
+          .center {
+            position: absolute; inset: 28px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+          }
+          .tgt { font-size: 34px; font-weight: 800; line-height: 1; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+          .cur { font-size: 12px; color: #8B919A; margin-top: 4px; }
+          .ctrl { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; margin-top: 6px; }
+          .btn {
+            height: 36px; border-radius: 11px; border: 1px solid rgba(255,255,255,.09);
+            background: #1B1D22; color: #ECEDEE; font-size: 18px; font-weight: 600; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; transition: background .12s;
+          }
+          .btn:hover { background: #262930; }
+          .btn.pwr { padding: 0 18px; font-size: 13px; font-weight: 700; color: ${on ? "#071316" : "#B3B7BE"}; background: ${on ? accent : "#1B1D22"}; border-color: ${on ? accent : "rgba(255,255,255,.09)"}; }
+        </style>
+        <div class="card">
+          <div class="hd">
+            <span class="nm">${name}</span>
+            <span class="bdg">${heating ? "Isıtıyor" : hvac === "off" ? "Kapalı" : hvac}</span>
+          </div>
+          <div class="dial" id="dial" title="Termostat detaylarını aç">
+            <svg viewBox="0 0 200 115">
+              <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="12" stroke-linecap="round"/>
+              <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="${accent}" stroke-width="12" stroke-linecap="round"
+                stroke-dasharray="${arcLen}" stroke-dashoffset="${dashOffset.toFixed(1)}" style="transition:stroke-dashoffset .3s ease, stroke .2s"/>
+            </svg>
+            <div class="center">
+              <div class="tgt">${tgtT.toFixed(1).replace(".", ",")}°</div>
+              <div class="cur">Oda: ${curT != null ? curT.toFixed(1).replace(".", ",") + "°C" : "—"}</div>
+            </div>
+          </div>
+          <div class="ctrl">
+            <button class="btn" id="dec">−</button>
+            <button class="btn pwr" id="pwr">${on ? "Kapat" : "Isıt"}</button>
+            <button class="btn" id="inc">+</button>
+          </div>
+        </div>
+      `;
+
+      const openMore = () => {
+        if (!cfg.entity) return;
+        this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: cfg.entity } }));
+      };
+      this.shadowRoot.getElementById("dial").onclick = openMore;
+      this.shadowRoot.getElementById("dec").onclick = () => {
+        if (!this._hass || !cfg.entity) return;
+        this._hass.callService("climate", "set_temperature", { entity_id: cfg.entity, temperature: Math.max(minT, +(tgtT - step).toFixed(1)) });
+      };
+      this.shadowRoot.getElementById("inc").onclick = () => {
+        if (!this._hass || !cfg.entity) return;
+        this._hass.callService("climate", "set_temperature", { entity_id: cfg.entity, temperature: Math.min(maxT, +(tgtT + step).toFixed(1)) });
+      };
+      this.shadowRoot.getElementById("pwr").onclick = () => {
+        if (!this._hass || !cfg.entity) return;
+        this._hass.callService("climate", "set_hvac_mode", { entity_id: cfg.entity, hvac_mode: on ? "off" : "heat" });
+      };
+    }
+  }
+
+  // =========================================================================
+  // 2. Semicircular Energy Radial Gauge Card (`custom:faewox-energy-gauge-card`)
+  // =========================================================================
+  class FaewoxEnergyGaugeCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._hass = null;
+    }
+
+    static getStubConfig() {
+      return {
+        power_entity: "sensor.faewox_ev_gucu",
+        energy_entity: "sensor.faewox_gunluk_enerji",
+        cost_entity: "sensor.faewox_gunluk_maliyet",
+        name: "Ev Enerjisi",
+        max_w: 2500,
+      };
+    }
+
+    setConfig(config) {
+      this._config = Object.assign(
+        {
+          power_entity: "sensor.faewox_ev_gucu",
+          energy_entity: "sensor.faewox_gunluk_enerji",
+          cost_entity: "sensor.faewox_gunluk_maliyet",
+          name: "Ev Enerjisi",
+          max_w: 2500,
+        },
+        config || {}
+      );
+      this._render();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      this._render();
+    }
+
+    getCardSize() {
+      return 3;
+    }
+
+    _render() {
+      const cfg = this._config || {};
+      const pSt = this._hass && cfg.power_entity ? this._hass.states[cfg.power_entity] : null;
+      const eSt = this._hass && cfg.energy_entity ? this._hass.states[cfg.energy_entity] : null;
+      const cSt = this._hass && cfg.cost_entity ? this._hass.states[cfg.cost_entity] : null;
+
+      const watts = pSt && !Number.isNaN(Number(pSt.state)) ? Math.round(Number(pSt.state)) : 0;
+      const kwh = eSt && !Number.isNaN(Number(eSt.state)) ? Number(eSt.state).toFixed(2).replace(".", ",") : "0,00";
+      const cost = cSt && !Number.isNaN(Number(cSt.state)) ? Number(cSt.state).toFixed(2).replace(".", ",") : "0,00";
+      const cur = cSt?.attributes?.unit_of_measurement || "₺";
+      const epdkPct = Number(eSt?.attributes?.annual_pct ?? 0);
+      const ytdKwh = Number(eSt?.attributes?.ytd_kwh ?? 0);
+      const maxW = Math.max(100, Number(cfg.max_w || 2500));
+      const pct = Math.max(0.03, Math.min(1, watts / maxW));
+      const arcLen = 251.2;
+      const dashOffset = arcLen * (1 - pct);
+      const col = watts > maxW * 0.75 ? "#EE6A5F" : watts > maxW * 0.4 ? "#F2A93B" : "#22E6F5";
+
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host { display: block; }
+          .card {
+            background: #131417; border: 1px solid rgba(255,255,255,.07);
+            border-radius: 20px; padding: 16px 18px 14px; cursor: pointer;
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+            color: #ECEDEE;
+          }
+          .hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+          .nm { font-size: 14px; font-weight: 700; }
+          .sub { font-size: 11.5px; color: #8B919A; font-weight: 600; }
+          .dial { position: relative; width: 200px; height: 116px; margin: 2px auto 8px; }
+          .dial svg { width: 100%; height: 100%; display: block; overflow: visible; }
+          .center { position: absolute; inset: 30px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+          .val { font-size: 30px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+          .cost { font-size: 12.5px; color: #22E6F5; font-weight: 600; margin-top: 4px; }
+          .ft { display: flex; justify-content: space-between; font-size: 11px; color: #8B919A; margin-bottom: 5px; }
+          .bar { height: 5px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; }
+          .fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #22E6F5, #D946EF); width: ${Math.min(100, Math.max(2, epdkPct))}%; }
+        </style>
+        <div class="card" id="card">
+          <div class="hd">
+            <span class="nm">${cfg.name || "Ev Enerjisi"}</span>
+            <span class="sub">${kwh} kWh bugün</span>
+          </div>
+          <div class="dial">
+            <svg viewBox="0 0 200 115">
+              <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="12" stroke-linecap="round"/>
+              <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="${col}" stroke-width="12" stroke-linecap="round"
+                stroke-dasharray="${arcLen}" stroke-dashoffset="${dashOffset.toFixed(1)}" style="transition:stroke-dashoffset .35s ease"/>
+            </svg>
+            <div class="center">
+              <div class="val">${watts} W</div>
+              <div class="cost">${cost} ${cur}</div>
+            </div>
+          </div>
+          <div class="ft"><span>EPDK Yıllık Sınır</span><span>${ytdKwh} / 3000 kWh (%${epdkPct})</span></div>
+          <div class="bar"><div class="fill"></div></div>
+        </div>
+      `;
+
+      this.shadowRoot.getElementById("card").onclick = () => {
+        if (!cfg.power_entity) return;
+        this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: cfg.power_entity } }));
+      };
+    }
+  }
+
+  // =========================================================================
+  // 3. One-Click Horizontal Scene Pills Card (`custom:faewox-scene-pills-card`)
+  // =========================================================================
+  class FaewoxScenePillsCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._hass = null;
+    }
+
+    static getStubConfig() {
+      return { entity: "input_select.cave_sahne_secici", title: "Cave Sahneleri" };
+    }
+
+    setConfig(config) {
+      this._config = Object.assign({ entity: "", title: "" }, config || {});
+      this._render();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      this._render();
+    }
+
+    getCardSize() {
+      return 1;
+    }
+
+    _render() {
+      const cfg = this._config || {};
+      const st = this._hass && cfg.entity ? this._hass.states[cfg.entity] : null;
+      const opts = (st && Array.isArray(st.attributes?.options) ? st.attributes.options : []).filter((o) => o && o !== "—");
+      const active = st ? st.state : "";
+
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host { display: block; }
+          .card {
+            background: #131417; border: 1px solid rgba(255,255,255,.07);
+            border-radius: 18px; padding: 12px 14px;
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+            color: #ECEDEE;
+          }
+          .ttl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #7C818A; margin-bottom: 8px; }
+          .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+          .pill {
+            flex: 1 1 auto; height: 34px; padding: 0 13px; border-radius: 10px;
+            border: 1px solid rgba(255,255,255,.08); background: #1B1D22; color: #B3B7BE;
+            font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: all .14s;
+          }
+          .pill:hover { background: #262930; color: #fff; }
+          .pill.on { background: rgba(34,230,245,.15); border-color: rgba(34,230,245,.55); color: #22E6F5; }
+        </style>
+        <div class="card">
+          ${cfg.title ? `<div class="ttl">${cfg.title}</div>` : ""}
+          <div class="pills">
+            ${opts.map((o) => `<button class="pill ${active === o ? "on" : ""}" data-opt="${o}">${o}</button>`).join("")}
+          </div>
+        </div>
+      `;
+
+      this.shadowRoot.querySelectorAll("[data-opt]").forEach((b) => {
+        b.onclick = () => {
+          if (!this._hass || !cfg.entity) return;
+          const domain = cfg.entity.split(".")[0];
+          this._hass.callService(domain, "select_option", { entity_id: cfg.entity, option: b.dataset.opt });
+        };
+      });
+    }
+  }
+
+  // =========================================================================
+  // 4. Minimalist 4-Ring System Monitor Card (`custom:faewox-system-rings-card`)
+  // =========================================================================
+  class FaewoxSystemRingsCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._hass = null;
+    }
+
+    static getStubConfig() {
+      return {
+        title: "Sistem",
+        entities: [
+          { entity: "sensor.system_monitor_processor_use", name: "CPU", max: 100, unit: "%" },
+          { entity: "sensor.system_monitor_processor_temperature", name: "Temp", max: 85, unit: "°C" },
+          { entity: "sensor.system_monitor_memory_usage", name: "RAM", max: 100, unit: "%" },
+          { entity: "sensor.system_monitor_disk_usage", name: "Disk", max: 100, unit: "%" },
+        ],
+      };
+    }
+
+    setConfig(config) {
+      this._config = Object.assign({ title: "Sistem", entities: [] }, config || {});
+      this._render();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      this._render();
+    }
+
+    getCardSize() {
+      return 2;
+    }
+
+    _render() {
+      const cfg = this._config || {};
+      const list = Array.isArray(cfg.entities) ? cfg.entities : [];
+      const circ = 2 * Math.PI * 22; // r=22 -> 138.23
+
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host { display: block; }
+          .card {
+            background: #131417; border: 1px solid rgba(255,255,255,.07);
+            border-radius: 20px; padding: 14px 16px;
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+            color: #ECEDEE;
+          }
+          .ttl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #7C818A; margin-bottom: 10px; }
+          .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+          .item { display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: pointer; }
+          .ring { position: relative; width: 58px; height: 58px; }
+          .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+          .val { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+          .nm { font-size: 11px; color: #9AA0A6; font-weight: 600; }
+        </style>
+        <div class="card">
+          ${cfg.title ? `<div class="ttl">${cfg.title}</div>` : ""}
+          <div class="grid">
+            ${list
+              .map((it) => {
+                const st = this._hass && it.entity ? this._hass.states[it.entity] : null;
+                const raw = st && !Number.isNaN(Number(st.state)) ? Number(st.state) : 0;
+                const max = Number(it.max || 100);
+                const pct = Math.max(0, Math.min(1, raw / max));
+                const off = circ * (1 - pct);
+                const col = pct > 0.75 ? "#EE6A5F" : pct > 0.5 ? "#F2A93B" : "#22E6F5";
+                const disp = raw >= 10 || Number.isInteger(raw) ? Math.round(raw) : raw.toFixed(1);
+                return `
+                  <div class="item" data-eid="${it.entity}">
+                    <div class="ring">
+                      <svg viewBox="0 0 54 54">
+                        <circle cx="27" cy="27" r="22" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="5"/>
+                        <circle cx="27" cy="27" r="22" fill="none" stroke="${col}" stroke-width="5" stroke-linecap="round"
+                          stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/>
+                      </svg>
+                      <div class="val">${disp}${it.unit || "%"}</div>
+                    </div>
+                    <div class="nm">${it.name || ""}</div>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>
+        </div>
+      `;
+
+      this.shadowRoot.querySelectorAll("[data-eid]").forEach((el) => {
+        el.onclick = () => {
+          this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: el.dataset.eid } }));
+        };
+      });
+    }
+  }
+
+  if (!customElements.get("faewox-thermostat-card")) customElements.define("faewox-thermostat-card", FaewoxThermostatCard);
+  if (!customElements.get("faewox-energy-gauge-card")) customElements.define("faewox-energy-gauge-card", FaewoxEnergyGaugeCard);
+  if (!customElements.get("faewox-scene-pills-card")) customElements.define("faewox-scene-pills-card", FaewoxScenePillsCard);
+  if (!customElements.get("faewox-system-rings-card")) customElements.define("faewox-system-rings-card", FaewoxSystemRingsCard);
+
+  [
+    { type: "faewox-thermostat-card", name: "Faewox Termostat Kadranı", description: "Minimalist yarım daire kadranlı kombi/termostat kartı", preview: true },
+    { type: "faewox-energy-gauge-card", name: "Faewox Enerji Gauge", description: "Yarım daire güç kadranı + günlük maliyet + EPDK sınırı", preview: true },
+    { type: "faewox-scene-pills-card", name: "Faewox Sahne Şeridi", description: "Tek tıkla sahne geçişi için yatay pill şeridi", preview: true },
+    { type: "faewox-system-rings-card", name: "Faewox Sistem Halkaları", description: "CPU, Sıcaklık, RAM ve Disk için 4'lü minimalist halka kartı", preview: true },
+  ].forEach((meta) => {
+    if (!window.customCards.some((c) => c.type === meta.type)) window.customCards.push(meta);
+  });
 })();
