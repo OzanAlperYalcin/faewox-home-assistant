@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Faewox Home",
+        "description": "Faewox Home entegrasyonunu kurun. Renkli ikonlar, Saat/Hava Durumu kartı, Makine Takibi, Kombi Zamanlama, Kişiler & Piller ve Sahne Yönetimi tek panelde aktif olur."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Faewox Home zaten kurulu."
+    }
+  }
+}

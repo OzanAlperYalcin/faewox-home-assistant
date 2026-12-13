@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Faewox Home",
+        "description": "Set up Faewox Home. Enables colored icons, Clock/Weather card, Appliance Cycle Tracking, Combi Scheduling, Presence & Battery Monitoring, and Scene Snapshots in a single panel."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Faewox Home is already configured."
+    }
+  }
+}

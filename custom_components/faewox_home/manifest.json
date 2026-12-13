@@ -1,0 +1,12 @@
+{
+  "domain": "faewox_home",
+  "name": "Faewox Home",
+  "codeowners": ["@OzanAlperYalcin"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "lovelace", "websocket_api"],
+  "documentation": "https://github.com/OzanAlperYalcin/faewox-home-assistant",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/OzanAlperYalcin/faewox-home-assistant/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
