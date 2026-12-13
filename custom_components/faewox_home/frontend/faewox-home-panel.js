@@ -1,5 +1,14 @@
-/* Faewox Home Panel v0.4.0 — Lemur-Inspired Obsidian Studio + Neon Cyan/Magenta Icon Palette */
+/* Faewox Home Panel v0.4.1 — Lemur-Inspired Obsidian Studio + Neon Cyan/Magenta Icon Palette */
 (function () {
+  // Ensure frontend bundle (Clock/Weather card + 1,751 colored icons) is always loaded even on cold /faewox-home loads
+  if (!window.__FAEWOX_FRONTEND_LOADED && !document.querySelector('script[data-faewox-fe]')) {
+    const s = document.createElement("script");
+    s.src = "/faewox_home/faewox-home-frontend.js?v=0.4.1";
+    s.dataset.faewoxFe = "1";
+    s.onload = () => window.dispatchEvent(new CustomEvent("faewox-frontend-ready"));
+    document.head.appendChild(s);
+  }
+
   const DAYS = [
     ["mon", "Pazartesi"],
     ["tue", "Salı"],
@@ -93,6 +102,15 @@
       this._onIcons = () => {
         if (this._loaded) this._render();
       };
+      this._onFeReady = () => {
+        if (window.__FAEWOX_ICONS) window.__FAEWOX_ICONS.listeners.add(this._onIcons);
+        if (window.__FAEWOX_LOAD_ICONS) window.__FAEWOX_LOAD_ICONS();
+        if (this._loaded) this._render();
+      };
+    }
+
+    connectedCallback() {
+      window.addEventListener("faewox-frontend-ready", this._onFeReady);
     }
 
     set hass(hass) {
@@ -108,6 +126,7 @@
     }
 
     disconnectedCallback() {
+      window.removeEventListener("faewox-frontend-ready", this._onFeReady);
       if (window.__FAEWOX_ICONS) window.__FAEWOX_ICONS.listeners.delete(this._onIcons);
     }
 
@@ -335,8 +354,8 @@
           .rooms { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
           .rooms::-webkit-scrollbar { display: none; }
           .rb {
-            display: flex; align-items: center; gap: 9px; padding: 11px 16px; border-radius: var(--r2);
-            background: var(--s2); border: 1px solid transparent; font-weight: 600; font-size: 14px;
+            display: flex; align-items: center; gap: 7px; padding: 9px 13px; border-radius: var(--r2);
+            background: var(--s2); border: 1px solid transparent; font-weight: 600; font-size: 13px;
             white-space: nowrap; color: var(--tx2); flex: none; transition: all .14s;
           }
           .rb:hover { background: var(--s3); color: var(--tx); }
