@@ -3,7 +3,7 @@
   // Ensure frontend bundle (Clock/Weather + Light Tile + 1,751 colored icons) is always loaded even on cold /faewox-home loads
   if (!window.__FAEWOX_FRONTEND_LOADED && !document.querySelector('script[data-faewox-fe]')) {
     const s = document.createElement("script");
-    s.src = "/faewox_home/faewox-home-frontend.js?v=0.5.0";
+    s.src = "/faewox_home/faewox-home-frontend.js?v=0.6.0";
     s.dataset.faewoxFe = "1";
     s.onload = () => window.dispatchEvent(new CustomEvent("faewox-frontend-ready"));
     document.head.appendChild(s);
@@ -437,7 +437,8 @@
           .g2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
           .g3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
           .g4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
-          .g2 > *, .g3 > *, .g4 > * { min-width: 0; }
+          .g2 > *, .g3 > *, .g4 > * { min-width: 0; overflow: hidden; }
+          select.inp { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
           /* Sub-cards (Lemur .s2) */
           .sub { background: var(--s2); border: 1px solid var(--ln); border-radius: var(--r2); padding: 14px; }
@@ -981,7 +982,10 @@
 
         <div class="g2">
           <div class="panel">
-            <div class="phd"><span class="ptitle">Tarife &amp; Birim Fiyat</span></div>
+            <div class="phd">
+              <span class="ptitle">Tarife &amp; Birim Fiyat</span>
+              <button class="btn sm" id="epdk-fill" title="Güncel Türkiye EPDK resmi fiyatlarını doldur">⚡ EPDK Güncel Fiyatlar</button>
+            </div>
             <label class="fld" style="margin-bottom:12px">
               <span>Tarife Türü</span>
               <div class="seg">
@@ -1014,14 +1018,16 @@
           <div class="panel">
             <div class="phd">
               <span class="ptitle">Faturalar (${(en.invoices || []).length})</span>
-              ${snap.avg_invoice_unit_price ? `<span class="pill grn">Ort: ${snap.avg_invoice_unit_price} ${esc(cur)}/kWh</span>` : ""}
+              <div class="row">
+                ${snap.avg_invoice_unit_price ? `<span class="pill grn">Ort: ${snap.avg_invoice_unit_price} ${esc(cur)}/kWh</span>` : ""}
+                <button class="btn pri sm" id="add-inv">+ Fatura Ekle</button>
+              </div>
             </div>
             <div class="g3-fixed" style="margin-bottom:10px">
               <label class="fld"><span>Dönem</span><input class="inp" id="inv-per" type="text" placeholder="2026-12" /></label>
               <label class="fld"><span>kWh</span><input class="inp" id="inv-kwh" type="number" placeholder="240" /></label>
               <label class="fld"><span>Tutar (${esc(cur)})</span><input class="inp" id="inv-amt" type="number" step="0.01" placeholder="850" /></label>
             </div>
-            <button class="btn sm" id="add-inv">+ Fatura Ekle</button>
             <div style="margin-top:10px">
               ${(en.invoices || [])
                 .map(
@@ -1066,6 +1072,19 @@
       el.querySelectorAll("[data-tm]").forEach((b) => {
         b.onclick = () => { t.mode = b.dataset.tm; this._markDirty(); this._render(); };
       });
+      el.querySelector("#epdk-fill").onclick = () => {
+        t.single_price = 3.24;
+        t.tier1_price = 3.24;
+        t.tier2_price = 4.88;
+        t.daily_limit_kwh = 8;
+        t.tou_day_price = 3.90;
+        t.tou_peak_price = 5.80;
+        t.tou_night_price = 2.40;
+        t.annual_limit_kwh = 3000;
+        this._markDirty();
+        this._toast("Güncel EPDK fiyatları dolduruldu");
+        this._render();
+      };
       const bn = (id, k) => { const i = el.querySelector(id); if (i) i.onchange = (e) => { t[k] = Number(e.target.value); this._markDirty(); }; };
       bn("#t-ann", "annual_limit_kwh"); bn("#t-ytd", "ytd_base_kwh"); bn("#t-s", "single_price");
       bn("#t-1", "tier1_price"); bn("#t-2", "tier2_price"); bn("#t-lim", "daily_limit_kwh");

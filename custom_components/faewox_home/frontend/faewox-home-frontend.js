@@ -783,7 +783,8 @@
   window.__FAEWOX_OPEN_LIGHT_POPUP = openLightPopup;
 
   // =========================================================================
-  // Lemur-Style Light Tile Card (`custom:faewox-light-tile-card`)
+  // Universal Smart Tile Card (`custom:faewox-light-tile-card`) + Visual Editor
+  // Supports: light, washer (spinning drum + W), climate (°C + mode), energy (W + ₺), navigate (#popup)
   // =========================================================================
   class FaewoxLightTileCard extends HTMLElement {
     constructor() {
@@ -796,14 +797,22 @@
       this._onIcons = () => this._render();
     }
 
+    static getConfigElement() {
+      return document.createElement("faewox-light-tile-card-editor");
+    }
+
     static getStubConfig(hass) {
       const light = hass ? Object.keys(hass.states).find((e) => e.startsWith("light.")) || "" : "";
       return {
         entity: light,
         name: "",
         icon: "faewox:ceiling-light",
-        tap_action: "toggle", // toggle | popup | more-info
-        hold_action: "popup", // popup | toggle | more-info
+        mode: "auto", // auto | light | washer | climate | energy | navigate
+        tap_action: "toggle", // toggle | popup | more-info | navigate
+        hold_action: "popup", // popup | toggle | more-info | navigate | none
+        navigation_path: "",
+        power_entity: "",
+        cost_entity: "",
         preset_entity: "",
         segments: [],
       };
@@ -811,7 +820,19 @@
 
     setConfig(config) {
       this._config = Object.assign(
-        { entity: "", name: "", icon: "faewox:lightbulb", tap_action: "toggle", hold_action: "popup", preset_entity: "", segments: [] },
+        {
+          entity: "",
+          name: "",
+          icon: "faewox:lightbulb",
+          mode: "auto",
+          tap_action: "toggle",
+          hold_action: "popup",
+          navigation_path: "",
+          power_entity: "",
+          cost_entity: "",
+          preset_entity: "",
+          segments: [],
+        },
         config || {}
       );
       this._render();
@@ -836,54 +857,187 @@
       return 2;
     }
 
+    _detectMode() {
+      const cfg = this._config;
+      if (cfg.mode && cfg.mode !== "auto") return cfg.mode;
+      const eid = cfg.entity || "";
+      if (cfg.tap_action === "navigate" && !eid) return "navigate";
+      if (eid.startsWith("climate.")) return "climate";
+      if (eid.includes("camasir") || eid.includes("bulasik") || eid.includes("washer") || eid.includes("_durumu")) return "washer";
+      if (cfg.cost_entity || eid.includes("ev_gucu") || eid.includes("_power")) return "energy";
+      return "light";
+    }
+
+    _navigate(path) {
+      if (!path) return;
+      if (path.startsWith("#")) {
+        window.history.pushState(null, "", window.location.pathname + path);
+        window.dispatchEvent(new Event("hashchange"));
+        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      } else {
+        window.history.pushState(null, "", path);
+        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      }
+    }
+
     _runAction(act) {
       const cfg = this._config;
+      if (!act || act === "none") return;
+      if (act === "navigate" && cfg.navigation_path) {
+        this._navigate(cfg.navigation_path);
+        return;
+      }
       if (!this._hass || !cfg.entity) return;
       if (act === "popup") {
-        openLightPopup(this._hass, cfg);
+        if (cfg.entity.startsWith("light.")) {
+          openLightPopup(this._hass, cfg);
+        } else {
+          this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: cfg.entity } }));
+        }
       } else if (act === "more-info") {
         this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: cfg.entity } }));
       } else {
         const domain = cfg.entity.split(".")[0];
-        this._hass.callService(domain === "light" ? "light" : "homeassistant", "toggle", { entity_id: cfg.entity });
+        if (domain === "light" || domain === "switch" || domain === "fan" || domain === "cover") {
+          this._hass.callService(domain === "light" ? "light" : "homeassistant", "toggle", { entity_id: cfg.entity });
+        } else {
+          this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: cfg.entity } }));
+        }
       }
     }
 
     _render() {
       const cfg = this._config || {};
+      const mode = this._detectMode();
       const st = this._hass && cfg.entity ? this._hass.states[cfg.entity] : null;
-      const on = Boolean(st && st.state === "on");
       const attrs = (st && st.attributes) || {};
-      const name = cfg.name || attrs.friendly_name || cfg.entity || "Işık";
-      const briPct = on && attrs.brightness != null ? Math.round((attrs.brightness / 255) * 100) : null;
-      const rgb = on && Array.isArray(attrs.rgb_color) ? attrs.rgb_color : [34, 230, 245];
-      const glow = on ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.45)` : "rgba(255,255,255,0.07)";
-      const bgGlow = on ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.11)` : "#18191D";
+      const name = cfg.name || attrs.friendly_name || cfg.entity || "Karo";
+
+      let active = false;
+      let statusText = "";
+      let borderCol = "rgba(255,255,255,0.08)";
+      let bgCol = "#18191D";
+      let spin = false;
+      let badgeHtml = "";
+
+      if (mode === "washer") {
+        const state = st ? st.state : "idle";
+        const pSt = cfg.power_entity && this._hass ? this._hass.states[cfg.power_entity] : null;
+        const watts = pSt && !Number.isNaN(Number(pSt.state)) ? Math.round(Number(pSt.state)) : Math.round(Number(attrs.power_w || 0));
+        if (state === "running") {
+          active = true;
+          spin = true;
+          borderCol = "rgba(34,230,245,0.65)";
+          bgCol = "rgba(34,230,245,0.10)";
+          statusText = `${watts} W${attrs.duration_min ? ` · ${attrs.duration_min} dk` : ""}`;
+          badgeHtml = `<span class="bdg run">Çalışıyor</span>`;
+        } else if (state === "done") {
+          active = true;
+          borderCol = "rgba(45,212,167,0.65)";
+          bgCol = "rgba(45,212,167,0.11)";
+          statusText = "Bitti · Boşalt";
+          badgeHtml = `<span class="bdg done">Bitti</span>`;
+        } else {
+          active = false;
+          statusText = `Boş · ${watts} W`;
+        }
+      } else if (mode === "climate") {
+        const hvac = st ? st.state : "off";
+        const heating = hvac === "heat" || attrs.hvac_action === "heating";
+        const curT = attrs.current_temperature;
+        const tgtT = attrs.temperature;
+        active = hvac !== "off" && hvac !== "unavailable";
+        if (heating) {
+          borderCol = "rgba(251,146,60,0.65)";
+          bgCol = "rgba(251,146,60,0.11)";
+        } else if (active) {
+          borderCol = "rgba(34,230,245,0.45)";
+          bgCol = "rgba(34,230,245,0.08)";
+        }
+        const curStr = curT != null ? `${Number(curT).toFixed(1).replace(".", ",")}°` : "—";
+        const tgtStr = tgtT != null ? `${Number(tgtT).toFixed(0)}°` : "";
+        statusText = `${curStr}${tgtStr ? ` → ${tgtStr}` : ""}`;
+        badgeHtml = `<span class="bdg ${heating ? "heat" : ""}">${hvac === "heat" ? "Isıtıyor" : hvac === "off" ? "Kapalı" : hvac}</span>`;
+      } else if (mode === "energy") {
+        const w = st && !Number.isNaN(Number(st.state)) ? Math.round(Number(st.state)) : 0;
+        const cSt = cfg.cost_entity && this._hass ? this._hass.states[cfg.cost_entity] : null;
+        const cost = cSt && !Number.isNaN(Number(cSt.state)) ? Number(cSt.state).toFixed(2).replace(".", ",") : null;
+        const unit = cSt?.attributes?.unit_of_measurement || "₺";
+        active = w > 0;
+        borderCol = "rgba(34,230,245,0.45)";
+        bgCol = "linear-gradient(145deg, rgba(34,230,245,0.10), rgba(217,70,239,0.08))";
+        statusText = `${w} W${cost != null ? ` · ${cost} ${unit}` : ""}`;
+      } else if (mode === "navigate") {
+        active = true;
+        borderCol = "rgba(255,255,255,0.10)";
+        bgCol = "#18191D";
+        if (st && st.state !== "unknown" && st.state !== "unavailable") {
+          const lowNum = Number(st.state);
+          if (!Number.isNaN(lowNum) && cfg.entity.includes("pil")) {
+            statusText = lowNum > 0 ? `${lowNum} Düşük Pil` : "Tümü İyi";
+            if (lowNum > 0) {
+              borderCol = "rgba(238,106,95,0.65)";
+              bgCol = "rgba(238,106,95,0.10)";
+            }
+          } else {
+            statusText = st.state === "on" ? "Açık" : st.state === "off" ? "Kapalı" : st.state;
+          }
+        } else {
+          statusText = "Aç";
+        }
+      } else {
+        // light / switch / cover
+        active = Boolean(st && (st.state === "on" || st.state === "open"));
+        const briPct = active && attrs.brightness != null ? Math.round((attrs.brightness / 255) * 100) : null;
+        const rgb = active && Array.isArray(attrs.rgb_color) ? attrs.rgb_color : [34, 230, 245];
+        borderCol = active ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.52)` : "rgba(255,255,255,0.07)";
+        bgCol = active ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.11)` : "#18191D";
+        statusText = active ? (briPct != null ? `%${briPct}` : "Açık") : "Kapalı";
+      }
+
       const svg = resolveSvg(cfg.icon || "faewox:lightbulb");
 
       this.shadowRoot.innerHTML = `
         <style>
-          :host { display: block; }
+          :host { display: block; height: 100%; }
+          @keyframes faewox-drum-spin {
+            0% { transform: rotate(0deg) scale(1); }
+            25% { transform: rotate(90deg) scale(1.04); }
+            50% { transform: rotate(180deg) scale(1); }
+            75% { transform: rotate(270deg) scale(1.04); }
+            100% { transform: rotate(360deg) scale(1); }
+          }
           .tile {
+            position: relative; height: 100%; box-sizing: border-box;
             user-select: none; -webkit-user-select: none; cursor: pointer;
-            background: ${bgGlow}; border: 1.5px solid ${glow}; border-radius: 18px;
-            padding: 16px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-            gap: 8px; text-align: center; min-height: 112px; transition: transform .12s, border-color .2s, background .2s;
+            background: ${bgCol}; border: 1.5px solid ${borderCol}; border-radius: 18px;
+            padding: 14px 10px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 6px; text-align: center; min-height: 108px; transition: transform .12s, border-color .2s, background .2s;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
           }
+          .tile:hover { border-color: rgba(255,255,255,0.22); }
           .tile:active { transform: scale(.96); }
+          .bdg {
+            position: absolute; top: 8px; right: 8px; font-size: 10px; font-weight: 700;
+            padding: 2px 7px; border-radius: 99px; background: rgba(255,255,255,.08); color: #B3B7BE;
+          }
+          .bdg.run { background: rgba(34,230,245,.2); color: #22E6F5; }
+          .bdg.done { background: rgba(45,212,167,.22); color: #2DD4A7; }
+          .bdg.heat { background: rgba(251,146,60,.22); color: #FB923C; }
           .ic {
-            width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;
-            filter: ${on ? "none" : "grayscale(1) opacity(0.55)"}; transition: filter .2s;
+            width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
+            filter: ${active ? "none" : "grayscale(1) opacity(0.55)"}; transition: filter .2s;
+            ${spin ? "animation: faewox-drum-spin 1.8s linear infinite;" : ""}
           }
           .ic svg { width: 100%; height: 100%; display: block; }
-          .nm { font-size: 13.5px; font-weight: 600; color: ${on ? "#ECEDEE" : "#9AA0A6"}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-          .st { font-size: 11.5px; color: ${on ? "rgba(255,255,255,.78)" : "#686E78"}; }
+          .nm { font-size: 13px; font-weight: 600; color: ${active ? "#ECEDEE" : "#9AA0A6"}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+          .st { font-size: 11.5px; font-weight: 500; color: ${active ? "rgba(255,255,255,.82)" : "#686E78"}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
         </style>
         <div class="tile" id="tile">
-          <div class="ic">${svg || `<ha-icon icon="${cfg.icon || "mdi:lightbulb"}" style="--mdc-icon-size:34px"></ha-icon>`}</div>
+          ${badgeHtml}
+          <div class="ic">${svg || `<ha-icon icon="${cfg.icon || "mdi:lightbulb"}" style="--mdc-icon-size:32px"></ha-icon>`}</div>
           <div class="nm">${name}</div>
-          <div class="st">${on ? (briPct != null ? `%${briPct}` : "Açık") : "Kapalı"}</div>
+          <div class="st">${statusText}</div>
         </div>
       `;
 
@@ -904,14 +1058,122 @@
     }
   }
 
+  class FaewoxLightTileCardEditor extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._hass = null;
+    }
+
+    setConfig(config) {
+      this._config = Object.assign({}, config || {});
+      this._render();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      if (!this.shadowRoot.innerHTML) this._render();
+    }
+
+    _emit(patch) {
+      this._config = Object.assign({}, this._config, patch);
+      this.dispatchEvent(new CustomEvent("config-changed", { bubbles: true, composed: true, detail: { config: this._config } }));
+      this._render();
+    }
+
+    _render() {
+      const c = this._config || {};
+      const allEnts = this._hass ? Object.keys(this._hass.states).sort() : [];
+      const mode = c.mode || "auto";
+      const tap = c.tap_action || "toggle";
+      const hold = c.hold_action || "popup";
+
+      this.shadowRoot.innerHTML = `
+        <style>
+          .wrap { display: grid; gap: 12px; padding: 8px 0; font-family: inherit; color: var(--primary-text-color, #ECEDEE); }
+          .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+          label.fld { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
+          select, input[type="text"] {
+            height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14);
+            background: var(--card-background-color, #18191D); color: var(--primary-text-color, #fff); font-size: 13px; width: 100%; box-sizing: border-box;
+          }
+        </style>
+        <div class="wrap">
+          <div class="g2">
+            <label class="fld">Varlık (Entity)
+              <select id="entity">
+                <option value="">Yok (Sadece Pop-up)</option>
+                ${allEnts.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}
+              </select>
+            </label>
+            <label class="fld">Kart Modu
+              <select id="mode">
+                <option value="auto" ${mode === "auto" ? "selected" : ""}>Otomatik</option>
+                <option value="light" ${mode === "light" ? "selected" : ""}>Işık / Anahtar</option>
+                <option value="washer" ${mode === "washer" ? "selected" : ""}>Çamaşır Makinesi (Dönen Tambur)</option>
+                <option value="climate" ${mode === "climate" ? "selected" : ""}>Kombi / Termostat</option>
+                <option value="energy" ${mode === "energy" ? "selected" : ""}>Enerji (W + ₺)</option>
+                <option value="navigate" ${mode === "navigate" ? "selected" : ""}>Pop-up / Kısayol</option>
+              </select>
+            </label>
+          </div>
+          <div class="g2">
+            <label class="fld">Ad<input id="name" type="text" value="${c.name || ""}" placeholder="Otomatik" /></label>
+            <label class="fld">İkon<input id="icon" type="text" value="${c.icon || "faewox:lightbulb"}" placeholder="faewox:ceiling-light" /></label>
+          </div>
+          <div class="g2">
+            <label class="fld">Tek Tıklama
+              <select id="tap_action">
+                <option value="toggle" ${tap === "toggle" ? "selected" : ""}>Aç / Kapat</option>
+                <option value="popup" ${tap === "popup" ? "selected" : ""}>Işık Penceresi</option>
+                <option value="navigate" ${tap === "navigate" ? "selected" : ""}>Pop-up / Adrese Git (#hash)</option>
+                <option value="more-info" ${tap === "more-info" ? "selected" : ""}>HA Cihaz Penceresi</option>
+              </select>
+            </label>
+            <label class="fld">Basılı Tutma
+              <select id="hold_action">
+                <option value="popup" ${hold === "popup" ? "selected" : ""}>Işık Penceresi</option>
+                <option value="more-info" ${hold === "more-info" ? "selected" : ""}>HA Cihaz Penceresi</option>
+                <option value="toggle" ${hold === "toggle" ? "selected" : ""}>Aç / Kapat</option>
+                <option value="navigate" ${hold === "navigate" ? "selected" : ""}>Pop-up / Adrese Git</option>
+                <option value="none" ${hold === "none" ? "selected" : ""}>Yok</option>
+              </select>
+            </label>
+          </div>
+          <label class="fld">Pop-up / Adres Yolu (ör. #tv-unitesi, #prizler, #pilli-cihazlar)
+            <input id="navigation_path" type="text" value="${c.navigation_path || ""}" placeholder="#tv-unitesi" />
+          </label>
+          <div class="g2">
+            <label class="fld">Güç Sensörü (Çamaşır Makinesi için)
+              <input id="power_entity" type="text" value="${c.power_entity || ""}" placeholder="sensor.sonoff_priz_camasir_makinesi_power" />
+            </label>
+            <label class="fld">Maliyet Sensörü (Enerji için)
+              <input id="cost_entity" type="text" value="${c.cost_entity || ""}" placeholder="sensor.faewox_gunluk_maliyet" />
+            </label>
+          </div>
+        </div>
+      `;
+      ["entity", "mode", "tap_action", "hold_action"].forEach((k) => {
+        this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
+      });
+      ["name", "icon", "navigation_path", "power_entity", "cost_entity"].forEach((k) => {
+        this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
+      });
+    }
+  }
+
   if (!customElements.get("faewox-light-tile-card")) {
     customElements.define("faewox-light-tile-card", FaewoxLightTileCard);
+  }
+  if (!customElements.get("faewox-light-tile-card-editor")) {
+    customElements.define("faewox-light-tile-card-editor", FaewoxLightTileCardEditor);
   }
   if (!window.customCards.some((c) => c.type === "faewox-light-tile-card")) {
     window.customCards.push({
       type: "faewox-light-tile-card",
-      name: "Faewox Işık Karosu",
-      description: "Lemur tarzı renkli ışık karosu: tek tıkla aç/kapat veya basılı tutunca Renk/Beyaz/Efekt/Segment penceresi",
+      name: "Faewox Akıllı Karo",
+      description: "Renkli karo kartı: Işık (Renk/Efekt/Segment penceresi), Çamaşır Makinesi (dönen tambur), Kombi, Enerji ve Pop-up kısayolu",
       preview: true,
     });
   }
