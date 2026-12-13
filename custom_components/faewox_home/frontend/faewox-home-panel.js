@@ -35,6 +35,30 @@
     );
   }
 
+  async function copyText(text) {
+    if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {}
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function iconSvg(name, fallbackMdi) {
     if (window.__FAEWOX_RESOLVE_SVG) {
       const svg = window.__FAEWOX_RESOLVE_SVG(name);
@@ -507,7 +531,7 @@
         <div class="shell">
           <div class="topbar">
             <div class="brand">
-              <div class="brand-logo"><ha-icon icon="mdi:home-lightning-bolt" style="color:#fff;--mdc-icon-size:24px"></ha-icon></div>
+              <div class="brand-logo" style="padding:0;overflow:hidden;background:transparent"><img src="/faewox_home/icon.png" alt="Faewox Home" style="width:42px;height:42px;display:block;border-radius:12px" /></div>
               <div>
                 <div class="row" style="gap:8px">
                   <h1>Faewox Home</h1>
@@ -1408,9 +1432,9 @@
         previewHost.appendChild(cw);
       }
 
-      el.querySelector("#copy-yaml").onclick = () => {
-        navigator.clipboard?.writeText(cardYaml);
-        this._toast("YAML kopyalandı");
+      el.querySelector("#copy-yaml").onclick = async () => {
+        const ok = await copyText(cardYaml);
+        this._toast(ok ? "YAML kopyalandı" : "Kopyalama başarısız");
       };
 
       const renderIcons = () => {
@@ -1427,9 +1451,9 @@
           })
           .join("");
         grid.querySelectorAll("[data-copy-ic]").forEach((tile) => {
-          tile.onclick = () => {
-            navigator.clipboard?.writeText(tile.dataset.copyIc);
-            this._toast(`Kopyalandı: ${tile.dataset.copyIc}`);
+          tile.onclick = async () => {
+            const ok = await copyText(tile.dataset.copyIc);
+            this._toast(ok ? `Kopyalandı: ${tile.dataset.copyIc}` : "Kopyalama başarısız");
           };
         });
       };
