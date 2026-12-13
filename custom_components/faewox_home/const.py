@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "faewox_home"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 STORAGE_KEY = f"{DOMAIN}.config"
 STORAGE_VERSION = 1
@@ -17,6 +17,7 @@ SIGNAL_CONFIG_UPDATED = f"{DOMAIN}_config_updated"
 SIGNAL_APPLIANCES_UPDATED = f"{DOMAIN}_appliances_updated"
 SIGNAL_SCENES_UPDATED = f"{DOMAIN}_scenes_updated"
 SIGNAL_BATTERY_UPDATED = f"{DOMAIN}_battery_updated"
+SIGNAL_ENERGY_UPDATED = f"{DOMAIN}_energy_updated"
 
 PLATFORMS = ["sensor", "button", "select"]
 
@@ -108,4 +109,26 @@ DEFAULT_CONFIG: dict = {
         "exclude_entities": [],
     },
     "rooms": [],
+    "energy": {
+        "devices": [],
+        "categories": [
+            {"id": "cave", "name": "Cave / Oyun Odası", "color": "#818cf8"},
+            {"id": "beyaz_esya", "name": "Beyaz Eşya", "color": "#34d399"},
+            {"id": "genel", "name": "Genel", "color": "#fbbf24"},
+        ],
+        "tariff": {
+            "mode": "tiered",  # single | tiered | tou
+            "currency": "₺",
+            "single_price": 3.24,
+            "tier1_price": 3.24,
+            "tier2_price": 4.88,
+            "daily_limit_kwh": 8.0,
+            "tou_day_price": 3.90,
+            "tou_peak_price": 5.80,
+            "tou_night_price": 2.40,
+            "annual_limit_kwh": 3000.0,
+            "ytd_base_kwh": 0.0,
+        },
+        "invoices": [],
+    },
 }

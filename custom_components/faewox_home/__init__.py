@@ -25,6 +25,7 @@ from .const import (
     URL_BASE,
     VERSION,
 )
+from .energy import EnergyManager
 from .presence import PresenceBatteryManager
 from .scenes import SceneManager
 from .store import FaewoxStore
@@ -57,6 +58,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     combi = CombiManager(hass, store)
     presence = PresenceBatteryManager(hass, store)
     scenes = SceneManager(hass, store)
+    energy = EnergyManager(hass, store)
 
     hass.data[DOMAIN] = {
         "store": store,
@@ -64,11 +66,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "combi": combi,
         "presence": presence,
         "scenes": scenes,
+        "energy": energy,
     }
 
     await appliances.async_start()
     await combi.async_start()
     await presence.async_start()
+    await energy.async_start()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -92,6 +96,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ctx["appliances"].stop()
         ctx["combi"].stop()
         ctx["presence"].stop()
+        ctx["energy"].stop()
 
     frontend.async_remove_panel(hass, PANEL_URL_PATH)
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
@@ -119,6 +124,7 @@ def _register_ws(hass: HomeAssistant) -> None:
             f"notify.{svc}" for svc in hass.services.async_services().get("notify", {})
         )
         batteries = ctx["presence"].scan_batteries()
+        energy_snap = ctx["energy"].recompute()
         connection.send_result(
             msg["id"],
             {
@@ -127,6 +133,7 @@ def _register_ws(hass: HomeAssistant) -> None:
                 "presets": APPLIANCE_PRESETS,
                 "appliances_runtime": ctx["appliances"].get_snapshot(),
                 "batteries": batteries,
+                "energy_snapshot": energy_snap,
                 "notify_services": notify_services,
                 "active_scenes": ctx["scenes"].active_scenes,
             },
@@ -154,6 +161,7 @@ def _register_ws(hass: HomeAssistant) -> None:
         ctx["combi"].reload()
         ctx["presence"].reload()
         ctx["scenes"].reload()
+        ctx["energy"].reload()
         connection.send_result(msg["id"], {"ok": True, "config": saved})
 
     @websocket_api.websocket_command(

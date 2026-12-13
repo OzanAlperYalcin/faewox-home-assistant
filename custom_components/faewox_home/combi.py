@@ -48,13 +48,28 @@ class CombiManager:
         self._last_in_window = None
         self._last_home = None
 
-    def _is_in_schedule(self, now: datetime, schedule: dict[str, list[dict[str, str]]]) -> bool:
+    def _is_in_schedule(
+        self, now: datetime, schedule: dict[str, list[dict[str, str]]]
+    ) -> bool:
         day_key = DAY_KEYS[now.weekday()]
         now_min = now.hour * 60 + now.minute
         for block in schedule.get(day_key, []):
             start = _parse_hhmm(block.get("start", ""))
             end = _parse_hhmm(block.get("end", ""))
-            if start is not None and end is not None and start <= now_min < end:
+            if start is None or end is None:
+                continue
+            # Treat 00:00 as end of day (24:00 = 1440)
+            if end == 0:
+                end = 1440
+            if start < end:
+                if start <= now_min < end:
+                    return True
+            elif start > end:
+                # Overnight window (e.g., 21:00 -> 02:00)
+                if now_min >= start or now_min < end:
+                    return True
+            else:
+                # Same start and end -> full day
                 return True
         return False
 

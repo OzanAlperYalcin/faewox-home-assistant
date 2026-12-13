@@ -1,11 +1,16 @@
-"""Sensor entities for Faewox Home (Appliance Cycles & Low Battery Count)."""
+"""Sensor entities for Faewox Home (Appliance Cycles, Low Battery & Energy)."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import UnitOfEnergy, UnitOfPower
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -15,6 +20,7 @@ from .const import (
     SIGNAL_APPLIANCES_UPDATED,
     SIGNAL_BATTERY_UPDATED,
     SIGNAL_CONFIG_UPDATED,
+    SIGNAL_ENERGY_UPDATED,
 )
 
 STATE_LABELS_TR = {
@@ -33,7 +39,12 @@ async def async_setup_entry(
     ctx = hass.data[DOMAIN]
     known_ids: set[str] = set()
 
-    entities: list[SensorEntity] = [FaewoxLowBatterySensor(ctx)]
+    entities: list[SensorEntity] = [
+        FaewoxLowBatterySensor(ctx),
+        FaewoxHomePowerSensor(ctx),
+        FaewoxHomeEnergyTodaySensor(ctx),
+        FaewoxHomeCostTodaySensor(ctx),
+    ]
 
     def _build_missing() -> list[SensorEntity]:
         added: list[SensorEntity] = []
@@ -146,5 +157,100 @@ class FaewoxLowBatterySensor(SensorEntity):
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass, SIGNAL_BATTERY_UPDATED, self.async_write_ha_state
+            )
+        )
+
+
+class FaewoxHomePowerSensor(SensorEntity):
+    """Total live home power (W) computed by Faewox Energy."""
+
+    _attr_unique_id = f"{DOMAIN}_home_power"
+    _attr_name = "Faewox Ev Gücü"
+    _attr_icon = "mdi:flash"
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+
+    def __init__(self, ctx: dict[str, Any]) -> None:
+        self._ctx = ctx
+
+    @property
+    def native_value(self) -> float:
+        return float(self._ctx["energy"].snapshot.get("total_power", 0.0))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        snap = self._ctx["energy"].snapshot
+        return {
+            "categories": {
+                c["name"]: c["power"] for c in snap.get("categories", [])
+            },
+            "unit_price": snap.get("unit_price"),
+        }
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, SIGNAL_ENERGY_UPDATED, self.async_write_ha_state
+            )
+        )
+
+
+class FaewoxHomeEnergyTodaySensor(SensorEntity):
+    """Total daily energy (kWh) computed by Faewox Energy."""
+
+    _attr_unique_id = f"{DOMAIN}_home_energy_today"
+    _attr_name = "Faewox Günlük Enerji"
+    _attr_icon = "mdi:lightning-bolt-circle"
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+
+    def __init__(self, ctx: dict[str, Any]) -> None:
+        self._ctx = ctx
+
+    @property
+    def native_value(self) -> float:
+        return float(self._ctx["energy"].snapshot.get("total_today_kwh", 0.0))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        snap = self._ctx["energy"].snapshot
+        return {
+            "ytd_kwh": snap.get("ytd_kwh", 0.0),
+            "annual_limit_kwh": snap.get("annual_limit_kwh", 3000.0),
+            "annual_pct": snap.get("annual_pct", 0.0),
+        }
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, SIGNAL_ENERGY_UPDATED, self.async_write_ha_state
+            )
+        )
+
+
+class FaewoxHomeCostTodaySensor(SensorEntity):
+    """Estimated daily electricity cost computed by Faewox Energy."""
+
+    _attr_unique_id = f"{DOMAIN}_home_cost_today"
+    _attr_name = "Faewox Günlük Maliyet"
+    _attr_icon = "mdi:cash"
+
+    def __init__(self, ctx: dict[str, Any]) -> None:
+        self._ctx = ctx
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        return str(self._ctx["energy"].snapshot.get("currency", "₺"))
+
+    @property
+    def native_value(self) -> float:
+        return float(self._ctx["energy"].snapshot.get("today_cost", 0.0))
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, SIGNAL_ENERGY_UPDATED, self.async_write_ha_state
             )
         )
