@@ -1,4 +1,4 @@
-/* Faewox Home Management Panel v0.2.0 — Frictionless Modern UI + Phase 2 Energy */
+/* Faewox Home Panel v0.4.0 — Lemur-Inspired Obsidian Studio + Neon Cyan/Magenta Icon Palette */
 (function () {
   const DAYS = [
     ["mon", "Pazartesi"],
@@ -64,7 +64,7 @@
       const svg = window.__FAEWOX_RESOLVE_SVG(name);
       if (svg) return `<span class="fic">${svg}</span>`;
     }
-    return `<ha-icon icon="${esc(fallbackMdi || "mdi:circle-outline")}" style="--mdc-icon-size:20px"></ha-icon>`;
+    return `<ha-icon icon="${esc(fallbackMdi || "mdi:circle-outline")}" style="--mdc-icon-size:18px"></ha-icon>`;
   }
 
   class FaewoxHomePanel extends HTMLElement {
@@ -72,12 +72,24 @@
       super();
       this.attachShadow({ mode: "open" });
       this._hass = null;
-      this._tab = "energy";
+      this._tab = "cards";
       this._data = null;
       this._dirty = false;
       this._iconQuery = "";
       this._chipFilters = {};
       this._loaded = false;
+      this._cw = {
+        entity: "",
+        layout: "stacked",
+        show_clock: true,
+        show_date: true,
+        show_weather: true,
+        transparent: false,
+        align: "center",
+        clock_size: 52,
+        info_size: 19,
+        icon_size: 26,
+      };
       this._onIcons = () => {
         if (this._loaded) this._render();
       };
@@ -87,6 +99,8 @@
       const first = !this._hass;
       this._hass = hass;
       if (first) {
+        const w = Object.keys(hass.states || {}).find((e) => e.startsWith("weather.")) || "";
+        if (!this._cw.entity && w) this._cw.entity = w;
         if (window.__FAEWOX_ICONS) window.__FAEWOX_ICONS.listeners.add(this._onIcons);
         if (window.__FAEWOX_LOAD_ICONS) window.__FAEWOX_LOAD_ICONS();
         this._load();
@@ -105,7 +119,7 @@
         this._dirty = false;
         this._render();
       } catch (e) {
-        this.shadowRoot.innerHTML = `<div style="padding:24px;color:#f87171;font-family:sans-serif">Faewox Home yüklenemedi: ${esc(e.message || e)}</div>`;
+        this.shadowRoot.innerHTML = `<div style="padding:24px;color:#EE6A5F;font-family:sans-serif">Faewox Home yüklenemedi: ${esc(e.message || e)}</div>`;
       }
     }
 
@@ -121,7 +135,7 @@
       el.textContent = msg;
       el.classList.add("show");
       clearTimeout(this._toastT);
-      this._toastT = setTimeout(() => el.classList.remove("show"), 2600);
+      this._toastT = setTimeout(() => el.classList.remove("show"), 2400);
     }
 
     async _save() {
@@ -176,20 +190,17 @@
         .sort((a, b) => a.entity_id.localeCompare(b.entity_id));
     }
 
-    _toggleHtml(id, label, checked, extraAttr = "") {
+    _tgHtml(id, label, checked, extraAttr = "") {
       return `
-        <label class="sw-wrap">
+        <label class="tg-row">
           <input type="checkbox" ${id ? `id="${id}"` : ""} ${extraAttr} ${checked ? "checked" : ""} />
-          <span class="sw-track"><span class="sw-thumb"></span></span>
-          <span class="sw-lbl">${esc(label)}</span>
+          <span class="tg"></span>
+          <span class="tg-lbl">${esc(label)}</span>
         </label>
       `;
     }
 
-    /**
-     * Renders a frictionless searchable clickable chip picker (no Ctrl/Cmd needed!).
-     */
-    _chipPickerHtml(pickerId, items, selectedList, placeholder = "Filtrele...") {
+    _chipPickerHtml(pickerId, items, selectedList, placeholder = "Ara...") {
       const sel = new Set(selectedList || []);
       const q = (this._chipFilters[pickerId] || "").toLowerCase().trim();
       const filtered = items.filter(
@@ -202,7 +213,7 @@
         <div class="picker" data-picker="${esc(pickerId)}">
           ${
             items.length > 6
-              ? `<input type="text" class="p-search" data-psearch="${esc(pickerId)}" placeholder="${esc(placeholder)}" value="${esc(this._chipFilters[pickerId] || "")}" />`
+              ? `<input type="text" class="inp p-search" data-psearch="${esc(pickerId)}" placeholder="${esc(placeholder)}" value="${esc(this._chipFilters[pickerId] || "")}" />`
               : ""
           }
           <div class="chips">
@@ -217,7 +228,7 @@
                       return `<button type="button" class="chip ${on ? "on" : ""}" data-pid="${esc(pickerId)}" data-val="${esc(it.id)}" title="${esc(it.id)}">${dot}<span>${esc(it.label)}</span>${on ? '<span class="ck">✓</span>' : ""}</button>`;
                     })
                     .join("")
-                : `<span class="muted">Eşleşen öğe yok</span>`
+                : `<span class="mu">Eşleşen öğe yok</span>`
             }
           </div>
         </div>
@@ -251,330 +262,231 @@
       });
     }
 
-    _renderKpis(cfg) {
+    _render() {
+      if (!this._loaded || !this._data) return;
+      const cfg = this._data.config;
       const en = this._data.energy_snapshot || {};
       const apps = cfg.appliances || [];
       const rts = this._data.appliances_runtime || {};
       const runningCount = apps.filter((a) => (rts[a.id]?.state || "idle") === "running").length;
       const doneCount = apps.filter((a) => (rts[a.id]?.state || "idle") === "done").length;
-      const appText = doneCount
-        ? `${doneCount} Bitti`
-        : runningCount
-        ? `${runningCount} Çalışıyor`
-        : apps.length
-        ? "Hepsi Boş"
-        : "Ekli değil";
-
-      const combiId = cfg.combi?.climate_entity;
-      const combiSt = combiId && this._hass ? this._hass.states[combiId] : null;
-      const combiCur = combiSt?.attributes?.current_temperature;
-      const combiTgt = combiSt?.attributes?.temperature;
-      const combiVal = combiSt
-        ? `${combiCur ?? "—"}° → ${combiTgt ?? "—"}°`
-        : "Seçilmedi";
-      const combiSub = combiSt
-        ? combiSt.state === "heat"
-          ? "Isıtıyor"
-          : "Kapalı"
-        : "Kombi ayarla";
-
+      const combiSt = cfg.combi?.climate_entity ? this._hass?.states[cfg.combi.climate_entity] : null;
       const persons = cfg.presence?.persons || [];
-      const homeCount = persons.filter(
-        (p) => this._hass?.states[p]?.state === "home"
-      ).length;
+      const homeCount = persons.filter((p) => this._hass?.states[p]?.state === "home").length;
       const lowBats = (this._data.batteries || []).filter((b) => b.low).length;
 
-      return `
-        <div class="kpis">
-          <div class="kpi" data-jump="energy">
-            <div class="kpi-ic">${iconSvg("mdi:lightning-bolt", "mdi:flash")}</div>
-            <div>
-              <div class="kpi-lbl">Anlık Ev Gücü</div>
-              <div class="kpi-val">${en.total_power ?? 0} W</div>
-              <div class="kpi-sub">Bugün ${en.total_today_kwh ?? 0} kWh · ${en.today_cost ?? 0} ${esc(en.currency || "₺")}</div>
-            </div>
-          </div>
-          <div class="kpi" data-jump="appliances">
-            <div class="kpi-ic">${iconSvg("mdi:washing-machine", "mdi:washing-machine")}</div>
-            <div>
-              <div class="kpi-lbl">Makineler</div>
-              <div class="kpi-val">${esc(appText)}</div>
-              <div class="kpi-sub">${apps.length} cihaz takip ediliyor</div>
-            </div>
-          </div>
-          <div class="kpi" data-jump="combi">
-            <div class="kpi-ic">${iconSvg("mdi:radiator", "mdi:radiator")}</div>
-            <div>
-              <div class="kpi-lbl">Kombi</div>
-              <div class="kpi-val">${esc(combiVal)}</div>
-              <div class="kpi-sub">${esc(combiSub)}${cfg.combi?.enabled ? " · Programlı" : ""}</div>
-            </div>
-          </div>
-          <div class="kpi" data-jump="presence">
-            <div class="kpi-ic">${iconSvg("mdi:account-group", "mdi:account-group")}</div>
-            <div>
-              <div class="kpi-lbl">Kişiler &amp; Piller</div>
-              <div class="kpi-val">${persons.length ? `${homeCount}/${persons.length} Evde` : "Ayarlı değil"}</div>
-              <div class="kpi-sub">${lowBats ? `⚠️ ${lowBats} düşük pil` : "Tüm piller iyi"}</div>
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    _render() {
-      if (!this._loaded || !this._data) return;
-      const cfg = this._data.config;
       const tabs = [
-        ["energy", "Enerji", "mdi:lightning-bolt"],
-        ["appliances", "Makineler", "mdi:washing-machine"],
-        ["combi", "Kombi", "mdi:radiator"],
-        ["presence", "Kişiler & Piller", "mdi:account-group"],
-        ["scenes", "Sahneler", "mdi:palette"],
-        ["cards", "Kartlar & İkonlar", "mdi:sparkles"],
+        ["energy", "Enerji", "mdi:lightning-bolt", `${en.total_power ?? 0} W`],
+        ["appliances", "Makineler", "mdi:washing-machine", doneCount ? `${doneCount} Bitti` : runningCount ? `${runningCount} Aktif` : `${apps.length}`],
+        ["combi", "Kombi", "mdi:radiator", combiSt ? `${combiSt.attributes.current_temperature ?? "—"}°` : "—"],
+        ["presence", "Kişiler & Piller", "mdi:account-group", lowBats ? `⚠ ${lowBats}` : `${homeCount}/${persons.length}`],
+        ["scenes", "Sahneler", "mdi:palette", `${(cfg.rooms || []).reduce((a, r) => a + (r.scenes || []).length, 0)}`],
+        ["cards", "Kartlar & İkonlar", "mdi:sparkles", "1.751"],
       ];
 
       this.shadowRoot.innerHTML = `
         <style>
           :host {
             display: block; min-height: 100vh;
-            --fx-cyan: #22e6f5;
-            --fx-purple: #8b5cf6;
-            --fx-magenta: #d946ef;
-            --fx-grad: linear-gradient(135deg, #22e6f5 0%, #8b5cf6 52%, #d946ef 100%);
-            --fx-grad-soft: linear-gradient(135deg, rgba(34,230,245,.16), rgba(217,70,239,.16));
-            background:
-              radial-gradient(640px circle at 12% 0%, rgba(34,230,245,.11), transparent 60%),
-              radial-gradient(640px circle at 88% 0%, rgba(217,70,239,.13), transparent 60%),
-              linear-gradient(180deg, #120d24 0%, #0b0916 100%);
-            color: #f4f2ff;
-            font-family: var(--paper-font-body1_-_font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
-            box-sizing: border-box;
+            --bg: #0B0C0E; --s1: #131417; --s2: #18191D; --s3: #1F2125; --s4: #272A2F; --s5: #30333A;
+            --ln: rgba(255,255,255,.06); --ln2: rgba(255,255,255,.10); --ln3: rgba(255,255,255,.18);
+            --tx: #ECEDEE; --tx2: #B3B7BE; --mu: #7C818A;
+            --ac: #22E6F5; --ac2: #D946EF;
+            --acs: rgba(34,230,245,.12); --acl: rgba(34,230,245,.48); --actx: #071316;
+            --tint: #111A1E;
+            --red: #EE6A5F; --reds: rgba(238,106,95,.12);
+            --grn: #2DD4A7; --grns: rgba(45,212,167,.13);
+            --r1: 22px; --r2: 14px; --r3: 10px;
+            background: var(--bg); color: var(--tx);
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+            font-size: 14px; line-height: 1.4;
           }
           * { box-sizing: border-box; }
-          .shell { max-width: 1200px; margin: 0 auto; padding: 26px 22px 96px; }
-          .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
-          .brand { display: flex; align-items: center; gap: 14px; }
-          .brand-logo {
-            width: 46px; height: 46px; border-radius: 14px;
-            box-shadow: 0 0 22px rgba(34,230,245,.25), 0 0 26px rgba(217,70,239,.25);
-            border: 1px solid rgba(34,230,245,.35);
-          }
-          .brand h1 {
-            margin: 0; font-size: 23px; font-weight: 800; letter-spacing: -0.4px;
-            background: var(--fx-grad); -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-          }
-          .ver { font-size: 11px; padding: 3px 10px; border-radius: 99px; background: rgba(34,230,245,.12); color: #67f3ff; font-weight: 700; border: 1px solid rgba(34,230,245,.32); }
-          .fic { display: inline-flex; width: 22px; height: 22px; align-items: center; justify-content: center; flex-shrink: 0; }
+          button, input, select { font-family: inherit; color: inherit; font-size: inherit; }
+          button { cursor: pointer; }
+          .app { max-width: 1260px; margin: 0 auto; padding: 0 18px 88px; display: flex; flex-direction: column; gap: 12px; }
+          .fic { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; flex: none; }
           .fic svg { width: 100%; height: 100%; display: block; }
+          .mu { color: var(--mu); font-size: 12.5px; }
 
-          /* Live KPI Strip */
-          .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 13px; margin-bottom: 20px; }
-          .kpi {
-            background: linear-gradient(180deg, rgba(28, 22, 52, 0.82), rgba(18, 14, 34, 0.88));
-            border: 1px solid rgba(168, 85, 247, 0.22);
-            border-radius: 16px; padding: 15px 16px; display: flex; align-items: center; gap: 14px;
-            cursor: pointer; transition: transform .16s, border-color .16s, box-shadow .16s;
-          }
-          .kpi:hover {
-            transform: translateY(-2px);
-            border-color: rgba(34, 230, 245, 0.55);
-            box-shadow: 0 8px 24px rgba(34, 230, 245, 0.12), 0 4px 16px rgba(217, 70, 239, 0.12);
-          }
-          .kpi-ic {
-            width: 44px; height: 44px; border-radius: 13px;
-            background: var(--fx-grad-soft); border: 1px solid rgba(255,255,255,.08);
-            display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-          }
-          .kpi-ic .fic { width: 26px; height: 26px; }
-          .kpi-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: #a79ec7; font-weight: 700; }
-          .kpi-val { font-size: 19px; font-weight: 800; margin-top: 2px; color: #fff; }
-          .kpi-sub { font-size: 12px; color: #a79ec7; margin-top: 2px; }
+          /* Lemur-style compact top bar */
+          .top { display: flex; align-items: center; gap: 10px; min-height: 62px; flex-wrap: wrap; }
+          .lg { width: 34px; height: 34px; border-radius: 10px; overflow: hidden; flex: none; border: 1px solid rgba(34,230,245,.35); }
+          .lg img { width: 100%; height: 100%; display: block; }
+          .top h1 { font-size: 17px; font-weight: 700; margin: 0 4px 0 2px; letter-spacing: -.01em; }
+          .badge { font-size: 11.5px; font-weight: 600; padding: 3px 10px; border-radius: 99px; background: var(--acs); color: var(--ac); border: 1px solid var(--acl); }
+          .grow { flex: 1; }
 
-          /* Tabs */
-          .tabs {
-            display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px;
-            background: rgba(20, 15, 38, 0.78); padding: 6px; border-radius: 15px;
-            border: 1px solid rgba(168, 85, 247, 0.2);
-          }
-          .tab {
-            border: 1px solid transparent; background: transparent; color: #c4bddb;
-            padding: 9px 16px; border-radius: 11px; cursor: pointer; font-size: 13.5px; font-weight: 600;
-            display: inline-flex; align-items: center; gap: 8px; transition: all .15s;
-          }
-          .tab:hover { background: rgba(255,255,255,.05); color: #fff; }
-          .tab.active {
-            background: var(--fx-grad);
-            color: #0b0816; font-weight: 800;
-            box-shadow: 0 4px 18px rgba(34,230,245,.28), 0 4px 18px rgba(217,70,239,.25);
-          }
-          .tab .fic { width: 18px; height: 18px; }
-
-          /* Cards */
-          .card {
-            background: linear-gradient(180deg, rgba(24, 19, 44, 0.88), rgba(16, 12, 30, 0.92));
-            backdrop-filter: blur(14px);
-            border: 1px solid rgba(168, 85, 247, 0.2);
-            border-radius: 18px; padding: 20px; margin-bottom: 16px;
-            box-shadow: 0 12px 32px rgba(5, 3, 14, 0.4);
-          }
-          .card-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-          .card-title { display: inline-flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; color: #fff; }
-          .sub-title { font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: #b8aee0; margin: 14px 0 8px; }
-          .muted { font-size: 12.5px; color: #9c93bd; line-height: 1.5; }
-          .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
-          .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
-          .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; }
-
-          /* Inputs */
-          label.fld { display: grid; gap: 6px; font-size: 12px; font-weight: 600; color: #a79ec7; }
-          input[type="text"], input[type="number"], input[type="time"], input[type="color"], select {
-            width: 100%; padding: 9px 12px; border-radius: 10px;
-            border: 1px solid rgba(168, 85, 247, 0.25); background: rgba(9, 7, 20, 0.72);
-            color: #fff; font-size: 13px; font-family: inherit; outline: none; transition: border-color .15s, box-shadow .15s;
-          }
-          input:focus, select:focus { border-color: var(--fx-cyan); box-shadow: 0 0 0 2px rgba(34,230,245,.18); }
-          input[type="color"] { height: 38px; padding: 4px; cursor: pointer; }
-
-          /* Modern Toggle Switch */
-          .sw-wrap { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
-          .sw-wrap input { display: none; }
-          .sw-track {
-            width: 42px; height: 23px; border-radius: 99px; background: rgba(255,255,255,.14);
-            position: relative; transition: background .2s; flex-shrink: 0;
-          }
-          .sw-thumb {
-            width: 17px; height: 17px; border-radius: 50%; background: #fff;
-            position: absolute; top: 3px; left: 3px; transition: transform .2s;
-            box-shadow: 0 2px 6px rgba(0,0,0,.4);
-          }
-          .sw-wrap input:checked + .sw-track { background: var(--fx-grad); }
-          .sw-wrap input:checked + .sw-track .sw-thumb { transform: translateX(19px); }
-          .sw-lbl { font-size: 13.5px; color: #eae6ff; font-weight: 500; }
-
-          /* Clickable Chip Picker */
-          .picker {
-            background: rgba(9, 7, 20, 0.58); border: 1px solid rgba(168, 85, 247, 0.2);
-            border-radius: 12px; padding: 10px;
-          }
-          .p-search { margin-bottom: 8px; padding: 7px 10px !important; font-size: 12px !important; }
-          .chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 175px; overflow-y: auto; }
-          .chip {
-            border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04);
-            color: #c8c1df; border-radius: 99px; padding: 5px 12px; font-size: 12px; font-weight: 500;
-            cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all .12s;
-          }
-          .chip:hover { border-color: rgba(34,230,245,.55); color: #fff; }
-          .chip.on {
-            background: var(--fx-grad-soft); border-color: var(--fx-cyan); color: #fff; font-weight: 600;
-            box-shadow: 0 0 12px rgba(34,230,245,.15);
-          }
-          .chip .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-          .chip .ck { color: var(--fx-cyan); font-weight: 800; }
-
-          /* Buttons & Pills */
+          /* Buttons (Lemur crisp 34px) */
           .btn {
-            border: none; border-radius: 10px; padding: 9px 16px; font-size: 13px; font-weight: 700;
-            cursor: pointer; background: var(--fx-grad); color: #0b0816;
-            display: inline-flex; align-items: center; gap: 6px; transition: opacity .15s, transform .1s, box-shadow .15s;
-            box-shadow: 0 4px 14px rgba(139,92,246,.3);
+            display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+            height: 34px; padding: 0 13px; border-radius: var(--r3);
+            border: 1px solid var(--ln2); background: var(--s2); font-size: 13px; font-weight: 500;
+            color: var(--tx); white-space: nowrap; transition: background .12s, border-color .12s;
           }
-          .btn:hover { opacity: .94; box-shadow: 0 6px 20px rgba(34,230,245,.28); }
-          .btn:active { transform: scale(.98); }
-          .btn.sec { background: rgba(255,255,255,.08); color: #eae6ff; box-shadow: none; border: 1px solid rgba(255,255,255,.12); }
-          .btn.sec:hover { border-color: rgba(34,230,245,.45); }
-          .btn.ok { background: linear-gradient(135deg, #22e6f5, #10b981); color: #05201a; }
-          .btn.danger { background: rgba(239,68,68,.16); color: #fca5a5; border: 1px solid rgba(239,68,68,.3); box-shadow: none; }
-          .btn.sm { padding: 6px 11px; font-size: 12px; }
-          .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-          .pill { font-size: 12px; padding: 4px 11px; border-radius: 99px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
-          .pill.idle { background: rgba(168,85,247,.14); color: #d8ccf5; }
-          .pill.running { background: rgba(34,230,245,.18); color: #67f3ff; border: 1px solid rgba(34,230,245,.3); }
-          .pill.done { background: rgba(16,185,129,.22); color: #6ee7b7; }
-          .pill.low { background: rgba(239,68,68,.22); color: #fca5a5; }
-          .pill.good { background: rgba(16,185,129,.16); color: #6ee7b7; }
+          .btn:hover { background: var(--s3); border-color: var(--ln3); }
+          .btn.pri { background: var(--ac); color: var(--actx); border-color: var(--ac); font-weight: 700; }
+          .btn.pri:hover { filter: brightness(1.06); }
+          .btn.dan { color: var(--red); border-color: rgba(238,106,95,.28); background: var(--reds); }
+          .btn.sm { height: 30px; font-size: 12.5px; padding: 0 10px; }
 
-          /* Progress bars */
-          .bar-bg { height: 8px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; margin-top: 6px; }
-          .bar-fill { height: 100%; border-radius: 99px; transition: width .3s; }
+          /* Lemur-style Tab Dock */
+          .rblock { background: var(--s1); border: 1px solid var(--ln); border-radius: var(--r1); padding: 8px; }
+          .rooms { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+          .rooms::-webkit-scrollbar { display: none; }
+          .rb {
+            display: flex; align-items: center; gap: 9px; padding: 11px 16px; border-radius: var(--r2);
+            background: var(--s2); border: 1px solid transparent; font-weight: 600; font-size: 14px;
+            white-space: nowrap; color: var(--tx2); flex: none; transition: all .14s;
+          }
+          .rb:hover { background: var(--s3); color: var(--tx); }
+          .rb.on { background: var(--tint); color: var(--ac); border-color: var(--acl); }
+          .rb .cb { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 99px; background: var(--s4); color: var(--tx2); }
+          .rb.on .cb { background: var(--acs); color: var(--ac); }
+
+          /* Containers & Surfaces */
+          .panel { background: var(--s1); border: 1px solid var(--ln); border-radius: var(--r1); padding: 16px; }
+          .panel + .panel { margin-top: 12px; }
+          .phd { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+          .ptitle { display: inline-flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 700; color: var(--tx); }
+          .sec-lbl { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--mu); margin: 14px 0 8px; }
+
+          /* Split Studio Layout (Lemur .main: Preview left + Inspector right) */
+          .studio { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(340px, 420px); gap: 12px; align-items: start; }
+          @media (max-width: 900px) { .studio { grid-template-columns: 1fr; } }
+          .pvbox {
+            border-radius: var(--r2); background: #08090B; border: 1px solid var(--ln);
+            min-height: 220px; display: flex; align-items: center; justify-content: center; padding: 28px 20px;
+          }
+          .pvbox > * { width: 100%; max-width: 520px; }
+
+          /* Grids */
+          .g2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+          .g3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+          .g4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
+          .g2 > *, .g3 > *, .g4 > * { min-width: 0; }
+
+          /* Sub-cards (Lemur .s2) */
+          .sub { background: var(--s2); border: 1px solid var(--ln); border-radius: var(--r2); padding: 14px; }
+          .stat-val { font-size: 24px; font-weight: 700; letter-spacing: -.02em; margin-top: 4px; color: var(--tx); }
+
+          /* Fields & Lemur Inputs */
+          .fld { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+          .fld > span { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--mu); }
+          .inp {
+            height: 36px; border-radius: var(--r3); border: 1px solid var(--ln2);
+            background: var(--s2); padding: 0 11px; color: var(--tx); outline: none;
+            min-width: 0; width: 100%; text-overflow: ellipsis;
+          }
+          .inp:focus { border-color: var(--acl); background: var(--s3); }
+          input[type="range"] { width: 100%; accent-color: var(--ac); cursor: pointer; }
+
+          /* Lemur Segmented Control (.seg) */
+          .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 11px; background: var(--s2); border: 1px solid var(--ln2); width: 100%; }
+          .seg button {
+            flex: 1; height: 30px; padding: 0 10px; border: none; border-radius: 8px;
+            background: none; color: var(--tx2); font-weight: 500; font-size: 12.5px; white-space: nowrap;
+          }
+          .seg button:hover { color: var(--tx); }
+          .seg button.on { background: var(--s4); color: var(--ac); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.35); }
+
+          /* Lemur Toggle (.tg) */
+          .tg-row { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
+          .tg-row input { display: none; }
+          .tg { width: 40px; height: 22px; border-radius: 99px; background: var(--s5); position: relative; flex: none; transition: background .15s; }
+          .tg::after { content: ''; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+          .tg-row input:checked + .tg { background: var(--ac); }
+          .tg-row input:checked + .tg::after { left: 21px; background: var(--actx); }
+          .tg-lbl { font-size: 13.5px; color: var(--tx); }
+
+          /* Chip Picker */
+          .picker { background: var(--s2); border: 1px solid var(--ln); border-radius: var(--r2); padding: 10px; }
+          .p-search { margin-bottom: 8px; height: 32px !important; font-size: 12.5px !important; }
+          .chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 170px; overflow-y: auto; }
+          .chip {
+            border: 1px solid var(--ln2); background: var(--s3); color: var(--tx2);
+            border-radius: 99px; padding: 5px 11px; font-size: 12px; font-weight: 500;
+            display: inline-flex; align-items: center; gap: 6px; transition: all .12s;
+          }
+          .chip:hover { border-color: var(--ln3); color: var(--tx); }
+          .chip.on { background: var(--acs); border-color: var(--acl); color: var(--ac); font-weight: 600; }
+          .chip .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+
+          /* Rows & Pills */
+          .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+          .pill { font-size: 11.5px; padding: 3px 9px; border-radius: 99px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; background: var(--s3); color: var(--tx2); }
+          .pill.ac { background: var(--acs); color: var(--ac); }
+          .pill.grn { background: var(--grns); color: var(--grn); }
+          .pill.red { background: var(--reds); color: var(--red); }
+
+          /* Bars */
+          .bar-bg { height: 7px; border-radius: 99px; background: var(--s4); overflow: hidden; margin-top: 8px; }
+          .bar-fill { height: 100%; border-radius: 99px; transition: width .25s; }
+
+          /* Schedule Day Rows */
+          .day-row {
+            display: grid; grid-template-columns: 140px 1fr 1fr 64px; gap: 8px; align-items: center;
+            padding: 7px 10px; border-radius: var(--r3); background: var(--s2); border: 1px solid var(--ln); margin-bottom: 6px;
+          }
 
           /* Scene Cards */
-          .scene-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 12px; margin-top: 14px; }
-          .sc-card {
-            background: rgba(255,255,255,.035); border: 1px solid rgba(168,85,247,.22);
-            border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px;
-          }
+          .sc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-top: 12px; }
+          .sc-card { background: var(--s2); border: 1px solid var(--ln2); border-radius: var(--r2); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
           .swatches { display: flex; gap: 5px; flex-wrap: wrap; }
-          .swatch { width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(255,255,255,.28); }
+          .swatch { width: 15px; height: 15px; border-radius: 50%; border: 1px solid rgba(255,255,255,.2); }
 
-          /* Schedule day rows */
-          .day-row {
-            display: grid; grid-template-columns: 145px 1fr 1fr 68px; gap: 10px; align-items: center;
-            padding: 7px 12px; border-radius: 12px; background: rgba(255,255,255,.03); margin-bottom: 6px;
-            border: 1px solid rgba(255,255,255,.04);
-          }
-
-          /* Code & Icon grid */
+          /* Code & Icon Grid */
           .code {
-            background: rgba(8, 6, 18, 0.72); padding: 12px 14px; border-radius: 12px;
+            background: #08090B; padding: 12px 14px; border-radius: var(--r2);
             font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
-            white-space: pre-wrap; border: 1px solid rgba(168,85,247,.22); color: #e2dcff;
+            white-space: pre-wrap; border: 1px solid var(--ln); color: var(--tx2); margin-top: 10px;
           }
-          .ic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 10px; margin-top: 12px; max-height: 460px; overflow-y: auto; }
+          .ic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin-top: 10px; max-height: 430px; overflow-y: auto; }
           .ic-tile {
-            background: rgba(255,255,255,.035); border: 1px solid rgba(168,85,247,.16);
-            border-radius: 12px; padding: 12px 8px; display: flex; flex-direction: column; align-items: center; gap: 8px;
-            cursor: pointer; text-align: center; transition: all .15s;
+            background: var(--s2); border: 1px solid var(--ln); border-radius: var(--r2);
+            padding: 11px 8px; display: flex; flex-direction: column; align-items: center; gap: 7px;
+            cursor: pointer; text-align: center; transition: all .13s;
           }
-          .ic-tile:hover { border-color: var(--fx-cyan); background: var(--fx-grad-soft); transform: translateY(-2px); }
-          .ic-tile .svg { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; }
+          .ic-tile:hover { border-color: var(--acl); background: var(--tint); }
+          .ic-tile .svg { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; }
           .ic-tile .svg svg { width: 100%; height: 100%; }
-          .ic-tile .nm { font-size: 11px; color: #d8ccf5; word-break: break-all; }
+          .ic-tile .nm { font-size: 11px; color: var(--tx2); word-break: break-all; }
 
           /* Floating Save Bar & Toast */
           .save-bar {
-            position: fixed; bottom: 20px; left: 50%; transform: translate(-50%, 90px);
-            background: rgba(18, 13, 36, 0.96); border: 1px solid rgba(34,230,245,.55);
-            box-shadow: 0 12px 40px rgba(0,0,0,.6), 0 0 24px rgba(217,70,239,.2); border-radius: 16px;
-            padding: 12px 18px; display: flex; align-items: center; gap: 16px; z-index: 900;
-            transition: transform .22s ease;
+            position: fixed; bottom: 18px; left: 50%; transform: translate(-50%, 90px);
+            background: var(--s1); border: 1px solid var(--acl);
+            box-shadow: 0 12px 36px rgba(0,0,0,.65); border-radius: 14px;
+            padding: 10px 14px; display: flex; align-items: center; gap: 12px; z-index: 900; transition: transform .2s;
           }
           .save-bar.show { transform: translate(-50%, 0); }
           .toast {
-            position: fixed; top: 22px; right: 22px; background: var(--fx-grad); color: #0b0816;
-            padding: 10px 18px; border-radius: 12px; font-weight: 800; font-size: 13px;
-            opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 999;
-            box-shadow: 0 8px 24px rgba(34,230,245,.32);
+            position: fixed; top: 18px; right: 18px; background: var(--ac); color: var(--actx);
+            padding: 9px 16px; border-radius: 10px; font-weight: 700; font-size: 13px;
+            opacity: 0; pointer-events: none; transition: opacity .18s; z-index: 999;
           }
           .toast.show { opacity: 1; }
         </style>
-        <div class="shell">
-          <div class="topbar">
-            <div class="brand">
-              <div class="brand-logo" style="padding:0;overflow:hidden;background:transparent"><img src="/faewox_home/icon.png" alt="Faewox Home" style="width:42px;height:42px;display:block;border-radius:12px" /></div>
-              <div>
-                <div class="row" style="gap:8px">
-                  <h1>Faewox Home</h1>
-                  <span class="ver">v${esc(this._data.version)}</span>
-                </div>
-                <div class="muted">Tek panelden Enerji, Makineler, Kombi, Kişiler, Sahneler ve İkonlar</div>
-              </div>
-            </div>
-            <div class="row">
-              <button class="btn sec" id="btn-reload">Yenile</button>
-              <button class="btn ok" id="btn-save">Kaydet</button>
-            </div>
+
+        <div class="app">
+          <div class="top">
+            <div class="lg"><img src="/faewox_home/icon.png" alt="Faewox Home" /></div>
+            <h1>Faewox Home</h1>
+            <span class="badge">v${esc(this._data.version)}</span>
+            <span class="grow"></span>
+            <button class="btn" id="btn-reload">Yenile</button>
+            <button class="btn pri" id="btn-save">Kaydet</button>
           </div>
 
-          ${this._renderKpis(cfg)}
-
-          <div class="tabs">
-            ${tabs
-              .map(
-                ([k, label, ic]) =>
-                  `<button class="tab ${this._tab === k ? "active" : ""}" data-tab="${k}">${iconSvg(ic, ic)}<span>${label}</span></button>`
-              )
-              .join("")}
+          <div class="rblock">
+            <div class="rooms">
+              ${tabs
+                .map(
+                  ([k, label, ic, meta]) =>
+                    `<button class="rb ${this._tab === k ? "on" : ""}" data-tab="${k}">${iconSvg(ic, ic)}<span>${label}</span><span class="cb">${esc(meta)}</span></button>`
+                )
+                .join("")}
+            </div>
           </div>
 
           <div id="content"></div>
@@ -582,21 +494,15 @@
 
         <div class="save-bar ${this._dirty ? "show" : ""}">
           <span style="font-size:13px;font-weight:600">Kaydedilmemiş değişiklikler var</span>
-          <button class="btn sec sm" id="bar-discard">Vazgeç</button>
-          <button class="btn ok sm" id="bar-save">Değişiklikleri Kaydet</button>
+          <button class="btn sm" id="bar-discard">Vazgeç</button>
+          <button class="btn pri sm" id="bar-save">Kaydet</button>
         </div>
         <div class="toast"></div>
       `;
 
-      this.shadowRoot.querySelectorAll(".tab").forEach((b) => {
+      this.shadowRoot.querySelectorAll(".rb").forEach((b) => {
         b.onclick = () => {
           this._tab = b.dataset.tab;
-          this._render();
-        };
-      });
-      this.shadowRoot.querySelectorAll("[data-jump]").forEach((k) => {
-        k.onclick = () => {
-          this._tab = k.dataset.jump;
           this._render();
         };
       });
@@ -615,853 +521,142 @@
     }
 
     // =========================================================================
-    // TAB 1: ENERJİ (Phase 2)
+    // TAB: KARTLAR & İKONLAR (Interactive Split Studio — Lemur-style!)
     // =========================================================================
-    _renderEnergy(el, cfg) {
-      const en = cfg.energy;
-      const snap = this._data.energy_snapshot || {};
-      const t = en.tariff || {};
-      const cats = en.categories || [];
-      const devs = en.devices || [];
-      const untracked = snap.untracked || [];
-      const cur = t.currency || "₺";
-      const pct = snap.annual_pct || 0;
-      const barColor = pct > 85 ? "#ef4444" : pct > 65 ? "#f59e0b" : "#10b981";
-      const maxP = Math.max(1, ...(snap.devices || []).map((d) => d.net_power || 0));
-
-      el.innerHTML = `
-        <div class="card">
-          <div class="card-hd">
-            <span class="card-title">${iconSvg("mdi:lightning-bolt", "mdi:flash")}<span>Enerji Özeti &amp; EPDK Yıllık Sınır</span></span>
-            <span class="pill idle">Aktif Birim Fiyat: ${snap.unit_price ?? t.tier1_price ?? 3.24} ${esc(cur)}/kWh</span>
-          </div>
-          <div class="grid3">
-            <div style="background:rgba(255,255,255,.03);padding:14px;border-radius:12px">
-              <div class="muted">Anlık Toplam Güç</div>
-              <div style="font-size:26px;font-weight:800;margin-top:4px">${snap.total_power ?? 0} W</div>
-              <div class="muted" style="margin-top:4px">Sensör: <code>sensor.faewox_ev_gucu</code></div>
-            </div>
-            <div style="background:rgba(255,255,255,.03);padding:14px;border-radius:12px">
-              <div class="muted">Bugünkü Tüketim &amp; Maliyet</div>
-              <div style="font-size:26px;font-weight:800;margin-top:4px">${snap.total_today_kwh ?? 0} kWh · ${snap.today_cost ?? 0} ${esc(cur)}</div>
-              <div class="muted" style="margin-top:4px">Sensör: <code>sensor.faewox_gunluk_maliyet</code></div>
-            </div>
-            <div style="background:rgba(255,255,255,.03);padding:14px;border-radius:12px">
-              <div class="muted">EPDK Yıllık Sınır (${snap.ytd_kwh ?? 0} / ${snap.annual_limit_kwh ?? 3000} kWh)</div>
-              <div style="font-size:22px;font-weight:800;margin-top:4px">%${pct} <span class="muted" style="font-weight:400">(Yıl sonu tahmini ~${snap.projected_year_kwh ?? 0} kWh)</span></div>
-              <div class="bar-bg"><div class="bar-fill" style="width:${pct}%;background:${barColor}"></div></div>
-            </div>
-          </div>
-          ${
-            (snap.categories || []).length
-              ? `<div class="row" style="margin-top:14px">
-                  ${(snap.categories || [])
-                    .map(
-                      (c) =>
-                        `<span class="pill idle" style="border:1px solid ${esc(c.color)}55"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:${esc(c.color)}"></span>${esc(c.name)}: <strong>${c.power} W</strong> · ${c.today_kwh} kWh</span>`
-                    )
-                    .join("")}
-                </div>`
-              : ""
-          }
-        </div>
-
-        ${
-          untracked.length
-            ? `<div class="card">
-                <div class="card-hd">
-                  <span class="card-title">${iconSvg("mdi:radar", "mdi:radar")}<span>Otomatik Bulunan Güç Sensörleri (Tek Tıkla Ekle)</span></span>
-                </div>
-                <div class="row">
-                  ${untracked
-                    .map(
-                      (u, idx) =>
-                        `<button class="btn sec sm" data-add-u="${idx}">+ ${esc(u.name)} (${u.power} W)</button>`
-                    )
-                    .join("")}
-                </div>
-              </div>`
-            : ""
-        }
-
-        <div class="card">
-          <div class="card-hd">
-            <span class="card-title">${iconSvg("mdi:power-socket-eu", "mdi:power-socket-eu")}<span>Takip Edilen Enerji Cihazları (${devs.length})</span></span>
-          </div>
-          ${
-            devs.length
-              ? devs
-                  .map((d, idx) => {
-                    const row = (snap.devices || []).find((r) => r.id === d.id) || {
-                      net_power: 0,
-                      raw_power: 0,
-                      today_kwh: 0,
-                    };
-                    const wPct = Math.round(((row.net_power || 0) / maxP) * 100);
-                    return `
-                      <div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:12px;margin-bottom:10px" data-edev="${idx}">
-                        <div class="row" style="justify-content:space-between;margin-bottom:8px">
-                          <span class="row"><strong>${esc(d.name)}</strong><span class="pill running">${row.net_power} W</span><span class="muted">${row.today_kwh} kWh${row.has_children ? ` (Ham: ${row.raw_power} W, alt cihazlar düşüldü)` : ""}</span></span>
-                          <button class="btn danger sm" data-del-edev="${idx}">Kaldır</button>
-                        </div>
-                        <div class="grid4">
-                          <label class="fld">Ad <input type="text" data-ek="name" value="${esc(d.name)}" /></label>
-                          <label class="fld">Kategori
-                            <select data-ek="category_id">
-                              ${cats
-                                .map(
-                                  (c) =>
-                                    `<option value="${esc(c.id)}" ${d.category_id === c.id ? "selected" : ""}>${esc(c.name)}</option>`
-                                )
-                                .join("")}
-                            </select>
-                          </label>
-                          <label class="fld">Üst Sigorta / Paylaşımlı Priz
-                            <select data-ek="parent_id">
-                              <option value="">Bağımsız</option>
-                              ${devs
-                                .filter((o) => o.id !== d.id)
-                                .map(
-                                  (o) =>
-                                    `<option value="${esc(o.id)}" ${d.parent_id === o.id ? "selected" : ""}>${esc(o.name)} altında</option>`
-                                )
-                                .join("")}
-                            </select>
-                          </label>
-                          <label class="fld">Günlük Enerji Sensörü
-                            <select data-ek="energy_entity">
-                              <option value="">Yok</option>
-                              ${this._energyEntities()
-                                .map(
-                                  (e) =>
-                                    `<option value="${esc(e.entity_id)}" ${d.energy_entity === e.entity_id ? "selected" : ""}>${esc(e.entity_id)}</option>`
-                                )
-                                .join("")}
-                            </select>
-                          </label>
-                        </div>
-                        <div class="bar-bg"><div class="bar-fill" style="width:${wPct}%;background:var(--fx-grad)"></div></div>
-                      </div>
-                    `;
-                  })
-                  .join("")
-              : `<p class="muted">Henüz cihaz eklenmedi. Yukarıdaki otomatik bulunan güç sensörlerinden tek tıkla ekleyebilirsin (ör. Sonoff_Sigorta ve Sonoff_Priz_Camasir_Makinesi).</p>`
-          }
-        </div>
-
-        <div class="grid2">
-          <div class="card">
-            <div class="card-hd">
-              <span class="card-title">${iconSvg("mdi:cash-multiple", "mdi:cash")}<span>Tarife &amp; Birim Fiyat</span></span>
-            </div>
-            <div class="grid2">
-              <label class="fld">Tarife Türü
-                <select id="t-mode">
-                  <option value="tiered" ${t.mode === "tiered" ? "selected" : ""}>Kademeli (EPDK)</option>
-                  <option value="single" ${t.mode === "single" ? "selected" : ""}>Tek Fiyat</option>
-                  <option value="tou" ${t.mode === "tou" ? "selected" : ""}>Üç Zamanlı (Gündüz/Puant/Gece)</option>
-                </select>
-              </label>
-              <label class="fld">Yıllık Sınır (kWh) <input id="t-ann" type="number" step="100" value="${t.annual_limit_kwh ?? 3000}" /></label>
-              ${
-                t.mode === "single"
-                  ? `<label class="fld">Birim Fiyat (${esc(cur)}/kWh) <input id="t-s" type="number" step="0.01" value="${t.single_price ?? 3.24}" /></label>`
-                  : t.mode === "tou"
-                  ? `
-                    <label class="fld">Gündüz 06-17 (${esc(cur)}) <input id="t-d" type="number" step="0.01" value="${t.tou_day_price ?? 3.90}" /></label>
-                    <label class="fld">Puant 17-22 (${esc(cur)}) <input id="t-p" type="number" step="0.01" value="${t.tou_peak_price ?? 5.80}" /></label>
-                    <label class="fld">Gece 22-06 (${esc(cur)}) <input id="t-n" type="number" step="0.01" value="${t.tou_night_price ?? 2.40}" /></label>
-                  `
-                  : `
-                    <label class="fld">1. Kademe (${esc(cur)}/kWh) <input id="t-1" type="number" step="0.01" value="${t.tier1_price ?? 3.24}" /></label>
-                    <label class="fld">2. Kademe (${esc(cur)}/kWh) <input id="t-2" type="number" step="0.01" value="${t.tier2_price ?? 4.88}" /></label>
-                    <label class="fld">Günlük Sınır (kWh) <input id="t-lim" type="number" step="0.5" value="${t.daily_limit_kwh ?? 8}" /></label>
-                  `
-              }
-              <label class="fld">Yıl Başı Başlangıç (kWh) <input id="t-ytd" type="number" step="1" value="${t.ytd_base_kwh ?? 0}" /></label>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-hd">
-              <span class="card-title">${iconSvg("mdi:receipt-text", "mdi:receipt")}<span>Faturalar (${(en.invoices || []).length})</span></span>
-              ${snap.avg_invoice_unit_price ? `<span class="pill good">Fatura Ort: ${snap.avg_invoice_unit_price} ${esc(cur)}/kWh</span>` : ""}
-            </div>
-            <div class="grid3" style="margin-bottom:10px">
-              <label class="fld">Dönem <input id="inv-per" type="text" placeholder="2026-12" /></label>
-              <label class="fld">Tüketim (kWh) <input id="inv-kwh" type="number" step="1" placeholder="240" /></label>
-              <label class="fld">Tutar (${esc(cur)}) <input id="inv-amt" type="number" step="0.01" placeholder="850" /></label>
-            </div>
-            <button class="btn sec sm" id="add-inv">+ Fatura Ekle</button>
-            <div style="margin-top:12px">
-              ${(en.invoices || [])
-                .map(
-                  (inv, idx) => `
-                  <div class="row" style="justify-content:space-between;padding:6px 10px;background:rgba(255,255,255,.03);border-radius:8px;margin-bottom:6px">
-                    <span><strong>${esc(inv.period)}</strong> · ${inv.kwh} kWh · ${inv.amount} ${esc(cur)} <span class="muted">(${inv.kwh ? (inv.amount / inv.kwh).toFixed(2) : "—"} ${esc(cur)}/kWh)</span></span>
-                    <button class="btn danger sm" data-del-inv="${idx}">✕</button>
-                  </div>
-                `
-                )
-                .join("")}
-            </div>
-          </div>
-        </div>
-      `;
-
-      el.querySelectorAll("[data-add-u]").forEach((btn) => {
-        btn.onclick = () => {
-          const u = untracked[Number(btn.dataset.addU)];
-          const isWasher = u.power_entity.toLowerCase().includes("camasir");
-          const isCave = u.power_entity.toLowerCase().includes("sigorta") || u.power_entity.toLowerCase().includes("dualr3");
-          devs.push({
-            id: slugify(u.name) + "_" + (Date.now() % 10000),
-            name: u.name.replace(/ Power$/i, ""),
-            power_entity: u.power_entity,
-            energy_entity: u.energy_entity || "",
-            category_id: isWasher ? "beyaz_esya" : isCave ? "cave" : "genel",
-            parent_id: "",
-          });
-          this._markDirty();
-          this._render();
-        };
-      });
-
-      el.querySelectorAll("[data-del-edev]").forEach((btn) => {
-        btn.onclick = () => {
-          devs.splice(Number(btn.dataset.delEdev), 1);
-          this._markDirty();
-          this._render();
-        };
-      });
-
-      el.querySelectorAll("[data-edev]").forEach((box) => {
-        const d = devs[Number(box.dataset.edev)];
-        box.querySelectorAll("[data-ek]").forEach((inp) => {
-          inp.onchange = () => {
-            d[inp.dataset.ek] = inp.value;
-            this._markDirty();
-          };
-        });
-      });
-
-      el.querySelector("#t-mode").onchange = (e) => {
-        t.mode = e.target.value;
-        this._markDirty();
-        this._render();
-      };
-      const bindNum = (id, key) => {
-        const i = el.querySelector(id);
-        if (i)
-          i.onchange = (e) => {
-            t[key] = Number(e.target.value);
-            this._markDirty();
-          };
-      };
-      bindNum("#t-ann", "annual_limit_kwh");
-      bindNum("#t-ytd", "ytd_base_kwh");
-      bindNum("#t-s", "single_price");
-      bindNum("#t-1", "tier1_price");
-      bindNum("#t-2", "tier2_price");
-      bindNum("#t-lim", "daily_limit_kwh");
-      bindNum("#t-d", "tou_day_price");
-      bindNum("#t-p", "tou_peak_price");
-      bindNum("#t-n", "tou_night_price");
-
-      el.querySelector("#add-inv").onclick = () => {
-        const per = el.querySelector("#inv-per").value.trim();
-        const kwh = Number(el.querySelector("#inv-kwh").value);
-        const amt = Number(el.querySelector("#inv-amt").value);
-        if (!per || !kwh || !amt) return this._toast("Dönem, kWh ve tutar girin");
-        en.invoices.push({ period: per, kwh, amount: amt });
-        this._markDirty();
-        this._render();
-      };
-      el.querySelectorAll("[data-del-inv]").forEach((b) => {
-        b.onclick = () => {
-          en.invoices.splice(Number(b.dataset.delInv), 1);
-          this._markDirty();
-          this._render();
-        };
-      });
+    _cwYaml() {
+      const c = this._cw;
+      return [
+        `type: custom:faewox-clock-weather-card`,
+        c.entity ? `entity: ${c.entity}` : null,
+        `layout: ${c.layout}`,
+        `show_clock: ${c.show_clock}`,
+        `show_date: ${c.show_date}`,
+        `show_weather: ${c.show_weather}`,
+        `align: ${c.align}`,
+        `transparent: ${c.transparent}`,
+        `clock_size: ${c.clock_size}`,
+        `info_size: ${c.info_size}`,
+        `icon_size: ${c.icon_size}`,
+      ]
+        .filter(Boolean)
+        .join("\n");
     }
 
-    // =========================================================================
-    // TAB 2: MAKİNELER
-    // =========================================================================
-    _renderAppliances(el, cfg) {
-      const apps = cfg.appliances || [];
-      const presets = this._data.presets || {};
-      const runtimes = this._data.appliances_runtime || {};
-      const powers = this._powerEntities();
-      const energies = this._energyEntities();
-      const notifies = (this._data.notify_services || []).map((n) => ({
-        id: n,
-        label: n.replace(/^notify\./, ""),
-      }));
-
-      el.innerHTML = `
-        <div class="card">
-          <div class="card-hd">
-            <span class="card-title">${iconSvg("mdi:washing-machine", "mdi:washing-machine")}<span>Akıllı Makine Takibi</span></span>
-            <button class="btn" id="add-app">+ Makine Ekle</button>
-          </div>
-          <div class="muted">
-            Akıllı prizin gücünden makinenin başladığını ve bittiğini algılar. Otomatik olarak <code>sensor.&lt;ad&gt;_durumu</code> ve <code>button.&lt;ad&gt;_bosaltildi</code> üretir.
-          </div>
-        </div>
-        ${apps
-          .map((a, idx) => {
-            const rt = runtimes[a.id] || { state: "idle", power: 0, duration_min: 0, cycle_kwh: 0 };
-            return `
-              <div class="card" data-app="${idx}">
-                <div class="card-hd">
-                  <span class="row">
-                    <span class="card-title">${esc(a.name || "Yeni Makine")}</span>
-                    <span class="pill ${rt.state}">${STATE_TR[rt.state] || rt.state}</span>
-                    <span class="muted">${rt.power} W${rt.state === "running" ? ` · ${rt.duration_min} dk` : ""}${rt.cycle_kwh ? ` · ${rt.cycle_kwh} kWh` : ""}</span>
-                  </span>
-                  <span class="row">
-                    ${rt.state === "done" ? `<button class="btn ok sm" data-emptied="${esc(a.id)}">Boşaltıldı</button>` : ""}
-                    <button class="btn sec sm" data-test-app="${idx}">Test Bildirimi</button>
-                    <button class="btn danger sm" data-del-app="${idx}">Sil</button>
-                  </span>
-                </div>
-                <div class="row" style="margin-bottom:14px">
-                  ${this._toggleHtml("", "Takip aktif", a.enabled !== false, 'data-k="enabled"')}
-                  ${this._toggleHtml("", "Bitince bildirim gönder", a.notify_enabled !== false, 'data-k="notify_enabled"')}
-                </div>
-                <div class="grid4">
-                  <label class="fld">Ad <input type="text" data-k="name" value="${esc(a.name)}" /></label>
-                  <label class="fld">Tür
-                    <select data-k="kind">
-                      ${Object.entries(presets)
-                        .map(([k, p]) => `<option value="${k}" ${a.kind === k ? "selected" : ""}>${esc(p.label)}</option>`)
-                        .join("")}
-                    </select>
-                  </label>
-                  <label class="fld">Güç Sensörü (W)
-                    <select data-k="power_entity">
-                      <option value="">Seçin</option>
-                      ${powers.map((p) => `<option value="${p.entity_id}" ${a.power_entity === p.entity_id ? "selected" : ""}>${esc(p.entity_id)}</option>`).join("")}
-                    </select>
-                  </label>
-                  <label class="fld">Enerji Sensörü (kWh)
-                    <select data-k="energy_entity">
-                      <option value="">Yok</option>
-                      ${energies.map((p) => `<option value="${p.entity_id}" ${a.energy_entity === p.entity_id ? "selected" : ""}>${esc(p.entity_id)}</option>`).join("")}
-                    </select>
-                  </label>
-                  <label class="fld">Başlama (W üstü) <input type="number" data-k="start_w" value="${a.start_w ?? 50}" /></label>
-                  <label class="fld">Başlama Süresi (dk) <input type="number" step="0.5" data-k="start_min" value="${a.start_min ?? 2}" /></label>
-                  <label class="fld">Bitiş (W altı) <input type="number" data-k="end_w" value="${a.end_w ?? 12}" /></label>
-                  <label class="fld">Bitiş Bekleme (dk) <input type="number" data-k="end_min" value="${a.end_min ?? 10}" /></label>
-                  <label class="fld">Hatırlatma (saat, 0=kapalı) <input type="number" step="0.5" data-k="remind_hours" value="${a.remind_hours ?? 1}" /></label>
-                </div>
-                <div class="sub-title">Bildirim Gönderilecek Cihazlar (tıkla seç)</div>
-                ${this._chipPickerHtml(`app_not_${idx}`, notifies, a.notify_services || [])}
-              </div>
-            `;
-          })
-          .join("")}
-      `;
-
-      el.querySelector("#add-app").onclick = () => {
-        cfg.appliances.push({
-          id: "makine_" + (Date.now() % 100000),
-          name: "Çamaşır Makinesi",
-          kind: "washer",
-          enabled: true,
-          power_entity: "",
-          energy_entity: "",
-          start_w: 50,
-          start_min: 2,
-          end_w: 12,
-          end_min: 10,
-          min_kwh: 0.05,
-          remind_hours: 1,
-          notify_enabled: true,
-          notify_services: (this._data.notify_services || []).filter((n) => n.includes("mobile_app")),
-        });
-        this._markDirty();
-        this._render();
-      };
-
-      el.querySelectorAll("[data-del-app]").forEach((btn) => {
-        btn.onclick = () => {
-          cfg.appliances.splice(Number(btn.dataset.delApp), 1);
-          this._markDirty();
-          this._render();
-        };
-      });
-
-      el.querySelectorAll("[data-emptied]").forEach((btn) => {
-        btn.onclick = async () => {
-          await this._hass.callWS({ type: "faewox_home/mark_emptied", id: btn.dataset.emptied });
-          this._toast("Boşaltıldı olarak işaretlendi");
-          await this._load();
-        };
-      });
-
-      el.querySelectorAll("[data-test-app]").forEach((btn) => {
-        btn.onclick = async () => {
-          const a = cfg.appliances[Number(btn.dataset.testApp)];
-          const svc = (a.notify_services || [])[0];
-          if (!svc) return this._toast("Önce bir bildirim cihazı seçin");
-          await this._hass.callWS({ type: "faewox_home/test_notify", service: svc });
-          this._toast("Test bildirimi gönderildi");
-        };
-      });
-
-      el.querySelectorAll("[data-app]").forEach((card) => {
-        const idx = Number(card.dataset.app);
-        const app = cfg.appliances[idx];
-        this._bindChipPicker(
-          card,
-          `app_not_${idx}`,
-          () => app.notify_services,
-          (v) => (app.notify_services = v)
-        );
-        card.querySelectorAll("[data-k]").forEach((inp) => {
-          inp.onchange = () => {
-            const k = inp.dataset.k;
-            if (inp.type === "checkbox") app[k] = inp.checked;
-            else if (inp.type === "number") app[k] = Number(inp.value);
-            else {
-              app[k] = inp.value;
-              if (k === "kind" && presets[inp.value]) {
-                const p = presets[inp.value];
-                app.start_w = p.start_w;
-                app.start_min = p.start_min;
-                app.end_w = p.end_w;
-                app.end_min = p.end_min;
-                app.min_kwh = p.min_kwh;
-                this._render();
-              }
-            }
-            this._markDirty();
-          };
-        });
-      });
-    }
-
-    // =========================================================================
-    // TAB 3: KOMBİ
-    // =========================================================================
-    _renderCombi(el, cfg) {
-      const c = cfg.combi;
-      const climates = this._entities(["climate"]);
-
-      el.innerHTML = `
-        <div class="card">
-          <div class="card-hd">
-            <span class="card-title">${iconSvg("mdi:radiator", "mdi:radiator")}<span>Kombi Termostat &amp; Haftalık Zamanlama</span></span>
-            ${this._toggleHtml("c-en", "Zamanlama aktif", Boolean(c.enabled))}
-          </div>
-          <div class="muted" style="margin-bottom:14px">
-            Sadece başlangıç ve bitiş geçişlerinde müdahale eder; çalışma saatleri içinde termostattan elinle değiştirdiğin dereceye dokunmaz. <strong>00:00</strong> bitiş saati gece yarısı (gün sonu) olarak çalışır.
-          </div>
-          <div class="grid2" style="align-items:start">
-            <div>
-              <div class="grid2" style="margin-bottom:14px">
-                <label class="fld">Termostat Varlığı
-                  <select id="c-ent">
-                    <option value="">Seçin</option>
-                    ${climates.map((x) => `<option value="${x.entity_id}" ${c.climate_entity === x.entity_id ? "selected" : ""}>${esc(x.attributes.friendly_name || x.entity_id)}</option>`).join("")}
-                  </select>
-                </label>
-                <label class="fld">Saat Dışı / Ev Boş Davranışı
-                  <select id="c-away">
-                    <option value="off" ${c.away_mode === "off" ? "selected" : ""}>Kombiyi Kapat (Off)</option>
-                    <option value="eco" ${c.away_mode === "eco" ? "selected" : ""}>Eko Dereceye Düşür</option>
-                  </select>
-                </label>
-                <label class="fld">Eko Derece (°C) <input id="c-eco" type="number" step="0.5" value="${c.eco_temp ?? 18}" /></label>
-                <label class="fld">Konfor Derece (°C) <input id="c-comf" type="number" step="0.5" value="${c.comfort_temp ?? 22}" /></label>
-              </div>
-              <div style="margin-bottom:12px">
-                ${this._toggleHtml("c-pres", "Evde kimse yoksa otomatik Eko / Kapalı moda al", Boolean(c.use_presence))}
-              </div>
-            </div>
-            <div>
-              <div class="sub-title" style="margin-top:0">Haftalık Çalışma Saatleri</div>
-              ${DAYS.map(([dk, label]) => {
-                const blk = (c.schedule[dk] && c.schedule[dk][0]) || { start: "09:00", end: "00:00" };
-                const on = Boolean(c.schedule[dk] && c.schedule[dk].length);
-                return `
-                  <div class="day-row">
-                    ${this._toggleHtml("", label, on, `data-day-on="${dk}"`)}
-                    <input type="time" data-day-start="${dk}" value="${esc(blk.start)}" ${on ? "" : "disabled"} />
-                    <input type="time" data-day-end="${dk}" value="${esc(blk.end)}" ${on ? "" : "disabled"} />
-                    <span class="pill ${on ? "good" : "idle"}" style="justify-content:center">${on ? "Açık" : "Kapalı"}</span>
-                  </div>
-                `;
-              }).join("")}
-            </div>
-          </div>
-        </div>
-      `;
-
-      el.querySelector("#c-ent").onchange = (e) => { c.climate_entity = e.target.value; this._markDirty(); };
-      el.querySelector("#c-away").onchange = (e) => { c.away_mode = e.target.value; this._markDirty(); };
-      el.querySelector("#c-eco").onchange = (e) => { c.eco_temp = Number(e.target.value); this._markDirty(); };
-      el.querySelector("#c-comf").onchange = (e) => { c.comfort_temp = Number(e.target.value); this._markDirty(); };
-      el.querySelector("#c-en").onchange = (e) => { c.enabled = e.target.checked; this._markDirty(); };
-      el.querySelector("#c-pres").onchange = (e) => { c.use_presence = e.target.checked; this._markDirty(); };
-
-      DAYS.forEach(([dk]) => {
-        const chk = el.querySelector(`[data-day-on="${dk}"]`);
-        const st = el.querySelector(`[data-day-start="${dk}"]`);
-        const en = el.querySelector(`[data-day-end="${dk}"]`);
-        const sync = () => {
-          if (!chk.checked) c.schedule[dk] = [];
-          else c.schedule[dk] = [{ start: st.value || "09:00", end: en.value || "00:00" }];
-          this._markDirty();
-        };
-        chk.onchange = () => { sync(); this._render(); };
-        st.onchange = sync;
-        en.onchange = sync;
-      });
-    }
-
-    // =========================================================================
-    // TAB 4: KİŞİLER & PİLLER
-    // =========================================================================
-    _renderPresence(el, cfg) {
-      const p = cfg.presence;
-      const b = cfg.battery;
-      const personItems = this._entities(["person"]).map((x) => ({
-        id: x.entity_id,
-        label: x.attributes.friendly_name || x.entity_id,
-        dot: x.state === "home" ? "#10b981" : "#ef4444",
-      }));
-      const notifyItems = (this._data.notify_services || []).map((n) => ({
-        id: n,
-        label: n.replace(/^notify\./, ""),
-      }));
-      const devItems = this._entities(["light", "switch", "media_player", "climate"]).map((x) => ({
-        id: x.entity_id,
-        label: x.attributes.friendly_name || x.entity_id,
-        dot: x.state === "on" || x.state === "heat" ? "#fbbf24" : "#475569",
-      }));
-      const doorItems = this._entities(["binary_sensor"])
-        .filter((x) => x.attributes.device_class === "door" || x.entity_id.includes("contact") || x.entity_id.includes("kapi"))
-        .map((x) => ({
-          id: x.entity_id,
-          label: x.attributes.friendly_name || x.entity_id,
-          dot: x.state === "on" ? "#ef4444" : "#10b981",
-        }));
-      const bats = this._data.batteries || [];
-
-      el.innerHTML = `
-        <div class="card">
-          <div class="card-hd">
-            <span class="card-title">${iconSvg("mdi:account-group", "mdi:account-group")}<span>Kişiler &amp; Evde / Dışarıda Senaryoları</span></span>
-            ${this._toggleHtml("p-en", "Kişi otomasyonları aktif", Boolean(p.enabled))}
-          </div>
-          <div class="row" style="margin-bottom:14px">
-            ${this._toggleHtml("p-nl", "Evden çıkınca bildir", Boolean(p.notify_on_leave))}
-            ${this._toggleHtml("p-na", "Eve gelince bildir", Boolean(p.notify_on_arrive))}
-            ${this._toggleHtml("p-sun", "Eve gelince ışıkları sadece gün batımından sonra aç", Boolean(p.arrive_only_after_sunset))}
-          </div>
-          <div class="grid2">
-            <div>
-              <div class="sub-title">Takip Edilecek Kişiler</div>
-              ${this._chipPickerHtml("p_persons", personItems, p.persons)}
-            </div>
-            <div>
-              <div class="sub-title">Bildirim Gönderilecek Cihazlar</div>
-              ${this._chipPickerHtml("p_notify", notifyItems, p.notify_services)}
-            </div>
-            <div>
-              <div class="sub-title">Herkes Evden Çıkınca Kapatılacaklar</div>
-              ${this._chipPickerHtml("p_off", devItems, p.leave_turn_off, "Işık veya priz ara...")}
-            </div>
-            <div>
-              <div class="sub-title">Eve Gelince Açılacaklar</div>
-              ${this._chipPickerHtml("p_on", devItems, p.arrive_turn_on, "Işık veya priz ara...")}
-            </div>
-          </div>
-          <div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08)">
-            <div style="margin-bottom:8px">${this._toggleHtml("p-door-en", "Evde kimse yokken kapı açılırsa acil bildirim gönder", Boolean(p.door_alert_enabled))}</div>
-            ${this._chipPickerHtml("p_doors", doorItems, p.door_sensors)}
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-hd">
-            <span class="card-title">${iconSvg("mdi:battery-charging", "mdi:battery")}<span>Otomatik Pil Takibi (${bats.length} cihaz)</span></span>
-            <div class="row">
-              ${this._toggleHtml("b-en", "Günlük bildirim aktif", Boolean(b.enabled))}
-              <button class="btn sec sm" id="b-check">Şimdi Kontrol Et</button>
-            </div>
-          </div>
-          <div class="grid3" style="margin-bottom:12px">
-            <label class="fld">Düşük Pil Eşiği (%) <input id="b-thr" type="number" min="5" max="80" value="${b.threshold ?? 20}" /></label>
-            <label class="fld">Günlük Kontrol Saati <input id="b-time" type="time" value="${esc(b.check_time || "10:00")}" /></label>
-          </div>
-          <div class="sub-title">Pil Bildirim Cihazları</div>
-          ${this._chipPickerHtml("b_notify", notifyItems, b.notify_services)}
-          <div class="sub-title">Canlı Pil Seviyeleri</div>
-          <div class="row">
-            ${bats.map((x) => `<span class="pill ${x.low ? "low" : "good"}">${esc(x.name)}: %${x.level}</span>`).join("")}
-          </div>
-        </div>
-      `;
-
-      el.querySelector("#p-en").onchange = (e) => { p.enabled = e.target.checked; this._markDirty(); };
-      el.querySelector("#p-nl").onchange = (e) => { p.notify_on_leave = e.target.checked; this._markDirty(); };
-      el.querySelector("#p-na").onchange = (e) => { p.notify_on_arrive = e.target.checked; this._markDirty(); };
-      el.querySelector("#p-sun").onchange = (e) => { p.arrive_only_after_sunset = e.target.checked; this._markDirty(); };
-      el.querySelector("#p-door-en").onchange = (e) => { p.door_alert_enabled = e.target.checked; this._markDirty(); };
-      el.querySelector("#b-en").onchange = (e) => { b.enabled = e.target.checked; this._markDirty(); };
-      el.querySelector("#b-thr").onchange = (e) => { b.threshold = Number(e.target.value) || 20; this._markDirty(); };
-      el.querySelector("#b-time").onchange = (e) => { b.check_time = e.target.value; this._markDirty(); };
-
-      this._bindChipPicker(el, "p_persons", () => p.persons, (v) => (p.persons = v));
-      this._bindChipPicker(el, "p_notify", () => p.notify_services, (v) => (p.notify_services = v));
-      this._bindChipPicker(el, "p_off", () => p.leave_turn_off, (v) => (p.leave_turn_off = v));
-      this._bindChipPicker(el, "p_on", () => p.arrive_turn_on, (v) => (p.arrive_turn_on = v));
-      this._bindChipPicker(el, "p_doors", () => p.door_sensors, (v) => (p.door_sensors = v));
-      this._bindChipPicker(el, "b_notify", () => b.notify_services, (v) => (b.notify_services = v));
-
-      el.querySelector("#b-check").onclick = async () => {
-        const res = await this._hass.callWS({ type: "faewox_home/check_batteries" });
-        this._toast(res.low?.length ? `${res.low.length} düşük pil bildirildi` : "Tüm piller eşiğin üstünde");
-        await this._load();
-      };
-    }
-
-    // =========================================================================
-    // TAB 5: SAHNELER (Visual 3-step Snapshot UX)
-    // =========================================================================
-    _renderScenes(el, cfg) {
-      const rooms = cfg.rooms || [];
-      const lightItems = this._entities(["light", "select", "switch", "cover"]).map((x) => {
-        const rgb = x.attributes.rgb_color;
-        const dot =
-          x.state === "on"
-            ? rgb
-              ? `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`
-              : "#fbbf24"
-            : "#475569";
-        return { id: x.entity_id, label: x.attributes.friendly_name || x.entity_id, dot };
-      });
-
-      el.innerHTML = `
-        <div class="card">
-          <div class="card-hd">
-            <span class="card-title">${iconSvg("mdi:palette", "mdi:palette")}<span>Tek Tıkla Işık &amp; WLED Sahneleri</span></span>
-            <button class="btn" id="add-room">+ Yeni Oda Grubu</button>
-          </div>
-          <div class="grid3">
-            <div style="background:rgba(255,255,255,.03);padding:12px;border-radius:12px">
-              <strong>1. Odanın Işıklarını Seç</strong>
-              <div class="muted" style="margin-top:4px">Oda grubu aç ve o odadaki lambaları / WLED presetlerini tıklayarak işaretle.</div>
-            </div>
-            <div style="background:rgba(255,255,255,.03);padding:12px;border-radius:12px">
-              <strong>2. Işıkları İstediğin Hale Getir</strong>
-              <div class="muted" style="margin-top:4px">Lambalarını şu an istediğin renk, parlaklık ve efekte ayarla (YAML yok!).</div>
-            </div>
-            <div style="background:rgba(255,255,255,.03);padding:12px;border-radius:12px">
-              <strong>3. Fotoğrafla &amp; Kullan</strong>
-              <div class="muted" style="margin-top:4px">Sahne adını yazıp <em>Anlık Durumu Kaydet</em>'e bas. HA'da otomatik <code>select.&lt;oda&gt;_sahne</code> oluşur!</div>
-            </div>
-          </div>
-        </div>
-
-        ${rooms
-          .map(
-            (r, idx) => `
-          <div class="card" data-room="${idx}">
-            <div class="card-hd">
-              <span class="card-title">${esc(r.name || "Oda")} <span class="pill idle">${(r.scenes || []).length} sahne</span></span>
-              <button class="btn danger sm" data-del-room="${idx}">Grubu Sil</button>
-            </div>
-            <div class="grid2" style="margin-bottom:12px">
-              <label class="fld">Oda / Grup Adı <input type="text" data-rk="name" value="${esc(r.name)}" /></label>
-              <div style="display:flex;align-items:flex-end;gap:8px">
-                <input type="text" placeholder="Yeni sahne adı (ör. Sinema, Chinatown...)" data-sc-name="${idx}" />
-                <button class="btn ok" style="white-space:nowrap" data-capture="${idx}">📸 Anlık Durumu Kaydet</button>
-              </div>
-            </div>
-            <div class="sub-title">Bu Odaya Dahil Işıklar &amp; WLED Presetleri (sarı/renkli nokta = şu an açık)</div>
-            ${this._chipPickerHtml(`room_ent_${idx}`, lightItems, r.entities, "Işık veya WLED ara...")}
-
-            ${
-              (r.scenes || []).length
-                ? `<div class="scene-grid">
-                    ${(r.scenes || [])
-                      .map((s, sidx) => {
-                        const dots = Object.values(s.states || {})
-                          .map((st) => {
-                            if (st.state === "off") return "#334155";
-                            if (st.rgb_color) return `rgb(${st.rgb_color[0]},${st.rgb_color[1]},${st.rgb_color[2]})`;
-                            return "#fbbf24";
-                          })
-                          .slice(0, 8);
-                        return `
-                          <div class="sc-card">
-                            <div class="row" style="justify-content:space-between">
-                              <strong>${esc(s.name)}</strong>
-                              <span class="muted">${Object.keys(s.states || {}).length} cihaz</span>
-                            </div>
-                            <div class="swatches">${dots.map((d) => `<span class="swatch" style="background:${d}"></span>`).join("")}</div>
-                            <div class="row">
-                              <button class="btn sm" style="flex:1;justify-content:center" data-act-room="${esc(r.id)}" data-act-scene="${esc(s.name)}">▶ Uygula</button>
-                              <button class="btn sec sm" data-recap-room="${idx}" data-recap-name="${esc(s.name)}" title="Şu anki durumla güncelle">⟳</button>
-                              <button class="btn danger sm" data-del-sc-room="${idx}" data-del-sc-idx="${sidx}" title="Sil">✕</button>
-                            </div>
-                          </div>
-                        `;
-                      })
-                      .join("")}
-                  </div>`
-                : `<p class="muted" style="margin-top:12px">Henüz sahne kaydedilmedi. Yukarıdan ışıklarını seçip ilk sahneni fotoğrafla.</p>`
-            }
-          </div>
-        `
-          )
-          .join("")}
-      `;
-
-      el.querySelector("#add-room").onclick = () => {
-        cfg.rooms.push({
-          id: "cave_" + (Date.now() % 10000),
-          name: "Cave",
-          entities: [],
-          scenes: [],
-        });
-        this._markDirty();
-        this._render();
-      };
-
-      el.querySelectorAll("[data-del-room]").forEach((btn) => {
-        btn.onclick = () => {
-          cfg.rooms.splice(Number(btn.dataset.delRoom), 1);
-          this._markDirty();
-          this._render();
-        };
-      });
-
-      el.querySelectorAll("[data-room]").forEach((card) => {
-        const idx = Number(card.dataset.room);
-        const room = cfg.rooms[idx];
-        card.querySelector('[data-rk="name"]').onchange = (e) => {
-          room.name = e.target.value;
-          this._markDirty();
-        };
-        this._bindChipPicker(
-          card,
-          `room_ent_${idx}`,
-          () => room.entities,
-          (v) => (room.entities = v)
-        );
-      });
-
-      const doCapture = async (idx, sceneName) => {
-        const room = cfg.rooms[idx];
-        if (!room.entities?.length) return this._toast("Önce en az bir ışık seçin");
-        await this._save();
-        await this._hass.callWS({
-          type: "faewox_home/capture_scene",
-          room_id: room.id,
-          scene_name: sceneName,
-        });
-        this._toast(`"${sceneName}" sahnesi kaydedildi`);
-        await this._load();
-      };
-
-      el.querySelectorAll("[data-capture]").forEach((btn) => {
-        btn.onclick = async () => {
-          const idx = Number(btn.dataset.capture);
-          const nm = (el.querySelector(`[data-sc-name="${idx}"]`).value || "").trim();
-          if (!nm) return this._toast("Önce bir sahne adı yazın");
-          await doCapture(idx, nm);
-        };
-      });
-
-      el.querySelectorAll("[data-recap-room]").forEach((btn) => {
-        btn.onclick = () => doCapture(Number(btn.dataset.recapRoom), btn.dataset.recapName);
-      });
-
-      el.querySelectorAll("[data-act-scene]").forEach((btn) => {
-        btn.onclick = async () => {
-          await this._hass.callWS({
-            type: "faewox_home/activate_scene",
-            room_id: btn.dataset.actRoom,
-            scene_name: btn.dataset.actScene,
-          });
-          this._toast(`"${btn.dataset.actScene}" uygulandı`);
-        };
-      });
-
-      el.querySelectorAll("[data-del-sc-idx]").forEach((btn) => {
-        btn.onclick = () => {
-          cfg.rooms[Number(btn.dataset.delScRoom)].scenes.splice(Number(btn.dataset.delScIdx), 1);
-          this._markDirty();
-          this._render();
-        };
-      });
-    }
-
-    // =========================================================================
-    // TAB 6: KARTLAR & İKONLAR (Live Preview + 1,751 Colored Icons)
-    // =========================================================================
     _renderCards(el) {
-      const weatherEnt =
-        this._entities(["weather"]).map((x) => x.entity_id)[0] || "weather.forecast_evim";
-      const cardYaml = `type: custom:faewox-clock-weather-card\nentity: ${weatherEnt}\nshow_date: true\nshow_weather: true\ntransparent: false\nalign: center\nclock_size: 48`;
+      const c = this._cw;
+      const weathers = this._entities(["weather"]);
+      if (!c.entity && weathers.length) c.entity = weathers[0].entity_id;
 
       el.innerHTML = `
-        <div class="card">
-          <div class="card-hd">
-            <span class="card-title">${iconSvg("mdi:weather-partly-cloudy", "mdi:weather-partly-cloudy")}<span>Saat + Tarih + Renkli Hava Durumu Kartı</span></span>
-            <button class="btn sec sm" id="copy-yaml">YAML Kopyala</button>
-          </div>
-          <div class="grid2" style="align-items:center">
-            <div id="live-cw-preview"></div>
-            <div>
-              <div class="muted" style="margin-bottom:8px">
-                <code>Evim</code> panonda "+ Kart Ekle" menüsünden <strong>Faewox Saat &amp; Hava Durumu</strong> olarak ekleyebilir veya aşağıdaki YAML'ı kullanabilirsin:
-              </div>
-              <div class="code">${esc(cardYaml)}</div>
+        <div class="studio">
+          <!-- LEFT: Live Preview Stage + Live YAML -->
+          <div class="panel">
+            <div class="phd">
+              <span class="ptitle">${iconSvg("mdi:weather-partly-cloudy", "mdi:weather-partly-cloudy")}<span>Canlı Önizleme · Saat &amp; Hava Durumu</span></span>
+              <button class="btn pri sm" id="copy-yaml">YAML Kopyala</button>
             </div>
+            <div class="pvbox" id="cw-stage"></div>
+            <div class="code" id="cw-yaml">${esc(this._cwYaml())}</div>
+          </div>
+
+          <!-- RIGHT: Clean Inspector Controls -->
+          <div class="panel">
+            <div class="phd">
+              <span class="ptitle">Kart Ayarları</span>
+              <span class="mu">Evim panosuna kopyala</span>
+            </div>
+
+            <div class="sec-lbl" style="margin-top:0">Bileşenler (Ekle / Çıkar)</div>
+            <div class="row" style="gap:14px;margin-bottom:12px">
+              ${this._tgHtml("cw-clock", "Saat", c.show_clock)}
+              ${this._tgHtml("cw-date", "Tarih", c.show_date)}
+              ${this._tgHtml("cw-weather", "Hava Durumu", c.show_weather)}
+              ${this._tgHtml("cw-trans", "Şeffaf Zemin", c.transparent)}
+            </div>
+
+            <label class="fld" style="margin-bottom:12px">
+              <span>Hava Durumu Varlığı</span>
+              <select class="inp" id="cw-ent">
+                <option value="">Seçilmedi</option>
+                ${weathers.map((w) => `<option value="${esc(w.entity_id)}" ${c.entity === w.entity_id ? "selected" : ""}>${esc(w.attributes.friendly_name || w.entity_id)} (${esc(w.entity_id)})</option>`).join("")}
+              </select>
+            </label>
+
+            <label class="fld" style="margin-bottom:12px">
+              <span>Yerleşim Düzeni</span>
+              <div class="seg">
+                <button type="button" data-lay="stacked" class="${c.layout === "stacked" ? "on" : ""}">Alt Alta</button>
+                <button type="button" data-lay="horizontal" class="${c.layout === "horizontal" ? "on" : ""}">Yan Yana</button>
+                <button type="button" data-lay="inline" class="${c.layout === "inline" ? "on" : ""}">Tek Satır</button>
+              </div>
+            </label>
+
+            <label class="fld" style="margin-bottom:14px">
+              <span>Hizalama</span>
+              <div class="seg">
+                <button type="button" data-al="left" class="${c.align === "left" ? "on" : ""}">Sol</button>
+                <button type="button" data-al="center" class="${c.align === "center" ? "on" : ""}">Orta</button>
+                <button type="button" data-al="right" class="${c.align === "right" ? "on" : ""}">Sağ</button>
+              </div>
+            </label>
+
+            <div class="sec-lbl">Boyutlar</div>
+            <label class="fld" style="margin-bottom:10px">
+              <span>Saat Boyutu: <strong style="color:var(--tx)">${c.clock_size} px</strong></span>
+              <input id="cw-cs" type="range" min="24" max="88" value="${c.clock_size}" />
+            </label>
+            <label class="fld" style="margin-bottom:10px">
+              <span>Tarih / Hava Yazı Boyutu: <strong style="color:var(--tx)">${c.info_size} px</strong></span>
+              <input id="cw-is" type="range" min="11" max="32" value="${c.info_size}" />
+            </label>
+            <label class="fld">
+              <span>Hava İkon Boyutu: <strong style="color:var(--tx)">${c.icon_size} px</strong></span>
+              <input id="cw-ics" type="range" min="16" max="52" value="${c.icon_size}" />
+            </label>
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-hd">
-            <span class="card-title">${iconSvg("mdi:sparkles", "mdi:star-four-points")}<span>Renkli İkon Tarayıcı (<code>faewox:</code> · 1.751 ikon)</span></span>
+        <div class="panel" style="margin-top:12px">
+          <div class="phd">
+            <span class="ptitle">${iconSvg("mdi:sparkles", "mdi:star-four-points")}<span>Renkli İkon Tarayıcı (<code>faewox:</code> · 1.751 ikon)</span></span>
+            <span class="mu">Tıkla &amp; kopyala · Bubble Card dahil tüm kartlarda çalışır</span>
           </div>
-          <div class="muted" style="margin-bottom:10px">
-            Bubble Card dahil tüm Home Assistant kartlarında <code>icon: faewox:...</code> şeklinde çalışır. Kopyalamak için ikona tıkla.
-          </div>
-          <input type="text" id="ic-search" placeholder="İkon ara (ör. washing, weather, lamp, desk, tv, battery, sofa...)" value="${esc(this._iconQuery)}" />
-          <div class="ic-grid" id="ic-grid"><span class="muted">İkonlar yükleniyor...</span></div>
+          <input type="text" class="inp" id="ic-search" placeholder="İkon ara (ör. washing, weather, lamp, desk, tv, battery, sofa...)" value="${esc(this._iconQuery)}" />
+          <div class="ic-grid" id="ic-grid"><span class="mu">İkonlar yükleniyor...</span></div>
         </div>
       `;
 
-      // Mount live preview of faewox-clock-weather-card
-      const previewHost = el.querySelector("#live-cw-preview");
-      if (customElements.get("faewox-clock-weather-card")) {
-        const cw = document.createElement("faewox-clock-weather-card");
-        cw.setConfig({
-          entity: weatherEnt,
-          show_date: true,
-          show_weather: true,
-          transparent: false,
-          align: "center",
-          clock_size: 52,
-        });
-        cw.hass = this._hass;
-        previewHost.appendChild(cw);
-      }
+      const mountPreview = () => {
+        const stage = el.querySelector("#cw-stage");
+        stage.innerHTML = "";
+        if (customElements.get("faewox-clock-weather-card")) {
+          const card = document.createElement("faewox-clock-weather-card");
+          card.setConfig(Object.assign({}, this._cw));
+          card.hass = this._hass;
+          stage.appendChild(card);
+        }
+        el.querySelector("#cw-yaml").textContent = this._cwYaml();
+      };
+      mountPreview();
 
       el.querySelector("#copy-yaml").onclick = async () => {
-        const ok = await copyText(cardYaml);
+        const ok = await copyText(this._cwYaml());
         this._toast(ok ? "YAML kopyalandı" : "Kopyalama başarısız");
       };
+      el.querySelector("#cw-clock").onchange = (e) => { c.show_clock = e.target.checked; mountPreview(); };
+      el.querySelector("#cw-date").onchange = (e) => { c.show_date = e.target.checked; mountPreview(); };
+      el.querySelector("#cw-weather").onchange = (e) => { c.show_weather = e.target.checked; mountPreview(); };
+      el.querySelector("#cw-trans").onchange = (e) => { c.transparent = e.target.checked; mountPreview(); };
+      el.querySelector("#cw-ent").onchange = (e) => { c.entity = e.target.value; mountPreview(); };
+      el.querySelector("#cw-cs").oninput = (e) => { c.clock_size = Number(e.target.value); this._render(); };
+      el.querySelector("#cw-is").oninput = (e) => { c.info_size = Number(e.target.value); this._render(); };
+      el.querySelector("#cw-ics").oninput = (e) => { c.icon_size = Number(e.target.value); this._render(); };
+      el.querySelectorAll("[data-lay]").forEach((b) => {
+        b.onclick = () => { c.layout = b.dataset.lay; this._render(); };
+      });
+      el.querySelectorAll("[data-al]").forEach((b) => {
+        b.onclick = () => { c.align = b.dataset.al; this._render(); };
+      });
 
       const renderIcons = () => {
         const grid = el.querySelector("#ic-grid");
@@ -1483,15 +678,570 @@
           };
         });
       };
+      el.querySelector("#ic-search").oninput = (e) => { this._iconQuery = e.target.value; renderIcons(); };
+      if (window.__FAEWOX_LOAD_ICONS) window.__FAEWOX_LOAD_ICONS().then(renderIcons);
+    }
 
-      el.querySelector("#ic-search").oninput = (e) => {
-        this._iconQuery = e.target.value;
-        renderIcons();
+    // =========================================================================
+    // TAB: ENERJİ
+    // =========================================================================
+    _renderEnergy(el, cfg) {
+      const en = cfg.energy;
+      const snap = this._data.energy_snapshot || {};
+      const t = en.tariff || {};
+      const cats = en.categories || [];
+      const devs = en.devices || [];
+      const untracked = snap.untracked || [];
+      const cur = t.currency || "₺";
+      const pct = snap.annual_pct || 0;
+      const barColor = pct > 85 ? "#EE6A5F" : pct > 65 ? "#F2A93B" : "#22E6F5";
+      const maxP = Math.max(1, ...(snap.devices || []).map((d) => d.net_power || 0));
+
+      el.innerHTML = `
+        <div class="panel">
+          <div class="phd">
+            <span class="ptitle">${iconSvg("mdi:lightning-bolt", "mdi:flash")}<span>Enerji &amp; EPDK Yıllık Sınır</span></span>
+            <span class="pill ac">Aktif Birim: ${snap.unit_price ?? t.tier1_price ?? 3.24} ${esc(cur)}/kWh</span>
+          </div>
+          <div class="g3">
+            <div class="sub">
+              <div class="mu">Anlık Toplam Güç</div>
+              <div class="stat-val">${snap.total_power ?? 0} W</div>
+              <div class="mu" style="margin-top:4px"><code>sensor.faewox_ev_gucu</code></div>
+            </div>
+            <div class="sub">
+              <div class="mu">Bugün Tüketim &amp; Maliyet</div>
+              <div class="stat-val">${snap.total_today_kwh ?? 0} kWh · ${snap.today_cost ?? 0} ${esc(cur)}</div>
+              <div class="mu" style="margin-top:4px"><code>sensor.faewox_gunluk_maliyet</code></div>
+            </div>
+            <div class="sub">
+              <div class="mu">EPDK 3.000 kWh Sınırı (${snap.ytd_kwh ?? 0} kWh)</div>
+              <div class="stat-val">%${pct} <span class="mu" style="font-weight:400">(~${snap.projected_year_kwh ?? 0} kWh/yıl)</span></div>
+              <div class="bar-bg"><div class="bar-fill" style="width:${pct}%;background:${barColor}"></div></div>
+            </div>
+          </div>
+          ${
+            (snap.categories || []).length
+              ? `<div class="row" style="margin-top:12px">
+                  ${(snap.categories || [])
+                    .map(
+                      (c) =>
+                        `<span class="pill"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:${esc(c.color)}"></span>${esc(c.name)}: <strong style="color:var(--tx)">${c.power} W</strong> · ${c.today_kwh} kWh</span>`
+                    )
+                    .join("")}
+                </div>`
+              : ""
+          }
+        </div>
+
+        ${
+          untracked.length
+            ? `<div class="panel">
+                <div class="phd"><span class="ptitle">Otomatik Bulunan Güç Sensörleri</span><span class="mu">Tek tıkla ekle</span></div>
+                <div class="row">
+                  ${untracked.map((u, idx) => `<button class="btn sm" data-add-u="${idx}">+ ${esc(u.name)} (${u.power} W)</button>`).join("")}
+                </div>
+              </div>`
+            : ""
+        }
+
+        <div class="panel">
+          <div class="phd"><span class="ptitle">Takip Edilen Cihazlar (${devs.length})</span></div>
+          ${
+            devs.length
+              ? devs
+                  .map((d, idx) => {
+                    const row = (snap.devices || []).find((r) => r.id === d.id) || { net_power: 0, raw_power: 0, today_kwh: 0 };
+                    const wPct = Math.round(((row.net_power || 0) / maxP) * 100);
+                    return `
+                      <div class="sub" style="margin-bottom:10px" data-edev="${idx}">
+                        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+                          <span class="row"><strong>${esc(d.name)}</strong><span class="pill ac">${row.net_power} W</span><span class="mu">${row.today_kwh} kWh</span></span>
+                          <button class="btn dan sm" data-del-edev="${idx}">Kaldır</button>
+                        </div>
+                        <div class="g4">
+                          <label class="fld"><span>Ad</span><input class="inp" type="text" data-ek="name" value="${esc(d.name)}" /></label>
+                          <label class="fld"><span>Kategori</span>
+                            <select class="inp" data-ek="category_id">
+                              ${cats.map((c) => `<option value="${esc(c.id)}" ${d.category_id === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}
+                            </select>
+                          </label>
+                          <label class="fld"><span>Üst Sigorta / Paylaşımlı</span>
+                            <select class="inp" data-ek="parent_id">
+                              <option value="">Bağımsız</option>
+                              ${devs.filter((o) => o.id !== d.id).map((o) => `<option value="${esc(o.id)}" ${d.parent_id === o.id ? "selected" : ""}>${esc(o.name)} altında</option>`).join("")}
+                            </select>
+                          </label>
+                          <label class="fld"><span>Enerji Sensörü</span>
+                            <select class="inp" data-ek="energy_entity">
+                              <option value="">Yok</option>
+                              ${this._energyEntities().map((e) => `<option value="${esc(e.entity_id)}" ${d.energy_entity === e.entity_id ? "selected" : ""}>${esc(e.entity_id)}</option>`).join("")}
+                            </select>
+                          </label>
+                        </div>
+                        <div class="bar-bg"><div class="bar-fill" style="width:${wPct}%;background:linear-gradient(90deg,#22E6F5,#D946EF)"></div></div>
+                      </div>
+                    `;
+                  })
+                  .join("")
+              : `<div class="mu">Henüz cihaz eklenmedi.</div>`
+          }
+        </div>
+
+        <div class="g2">
+          <div class="panel">
+            <div class="phd"><span class="ptitle">Tarife &amp; Birim Fiyat</span></div>
+            <label class="fld" style="margin-bottom:12px">
+              <span>Tarife Türü</span>
+              <div class="seg">
+                <button type="button" data-tm="tiered" class="${t.mode === "tiered" ? "on" : ""}">Kademeli</button>
+                <button type="button" data-tm="single" class="${t.mode === "single" ? "on" : ""}">Tek Fiyat</button>
+                <button type="button" data-tm="tou" class="${t.mode === "tou" ? "on" : ""}">3 Zamanlı</button>
+              </div>
+            </label>
+            <div class="g2">
+              <label class="fld"><span>Yıllık Sınır (kWh)</span><input class="inp" id="t-ann" type="number" step="100" value="${t.annual_limit_kwh ?? 3000}" /></label>
+              <label class="fld"><span>Yıl Başı Baz (kWh)</span><input class="inp" id="t-ytd" type="number" step="1" value="${t.ytd_base_kwh ?? 0}" /></label>
+              ${
+                t.mode === "single"
+                  ? `<label class="fld"><span>Birim Fiyat (${esc(cur)})</span><input class="inp" id="t-s" type="number" step="0.01" value="${t.single_price ?? 3.24}" /></label>`
+                  : t.mode === "tou"
+                  ? `
+                    <label class="fld"><span>Gündüz 06-17</span><input class="inp" id="t-d" type="number" step="0.01" value="${t.tou_day_price ?? 3.90}" /></label>
+                    <label class="fld"><span>Puant 17-22</span><input class="inp" id="t-p" type="number" step="0.01" value="${t.tou_peak_price ?? 5.80}" /></label>
+                    <label class="fld"><span>Gece 22-06</span><input class="inp" id="t-n" type="number" step="0.01" value="${t.tou_night_price ?? 2.40}" /></label>
+                  `
+                  : `
+                    <label class="fld"><span>1. Kademe (${esc(cur)})</span><input class="inp" id="t-1" type="number" step="0.01" value="${t.tier1_price ?? 3.24}" /></label>
+                    <label class="fld"><span>2. Kademe (${esc(cur)})</span><input class="inp" id="t-2" type="number" step="0.01" value="${t.tier2_price ?? 4.88}" /></label>
+                    <label class="fld"><span>Günlük Sınır (kWh)</span><input class="inp" id="t-lim" type="number" step="0.5" value="${t.daily_limit_kwh ?? 8}" /></label>
+                  `
+              }
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="phd">
+              <span class="ptitle">Faturalar (${(en.invoices || []).length})</span>
+              ${snap.avg_invoice_unit_price ? `<span class="pill grn">Ort: ${snap.avg_invoice_unit_price} ${esc(cur)}/kWh</span>` : ""}
+            </div>
+            <div class="g3" style="margin-bottom:10px">
+              <label class="fld"><span>Dönem</span><input class="inp" id="inv-per" type="text" placeholder="2026-12" /></label>
+              <label class="fld"><span>kWh</span><input class="inp" id="inv-kwh" type="number" placeholder="240" /></label>
+              <label class="fld"><span>Tutar (${esc(cur)})</span><input class="inp" id="inv-amt" type="number" step="0.01" placeholder="850" /></label>
+            </div>
+            <button class="btn sm" id="add-inv">+ Fatura Ekle</button>
+            <div style="margin-top:10px">
+              ${(en.invoices || [])
+                .map(
+                  (inv, idx) => `
+                  <div class="row" style="justify-content:space-between;padding:7px 10px;background:var(--s2);border-radius:10px;margin-bottom:6px">
+                    <span><strong>${esc(inv.period)}</strong> · ${inv.kwh} kWh · ${inv.amount} ${esc(cur)}</span>
+                    <button class="btn dan sm" data-del-inv="${idx}">✕</button>
+                  </div>`
+                )
+                .join("")}
+            </div>
+          </div>
+        </div>
+      `;
+
+      el.querySelectorAll("[data-add-u]").forEach((btn) => {
+        btn.onclick = () => {
+          const u = untracked[Number(btn.dataset.addU)];
+          const isW = u.power_entity.toLowerCase().includes("camasir");
+          const isC = u.power_entity.toLowerCase().includes("sigorta") || u.power_entity.toLowerCase().includes("dualr3");
+          devs.push({
+            id: slugify(u.name) + "_" + (Date.now() % 10000),
+            name: u.name.replace(/ Power$/i, ""),
+            power_entity: u.power_entity,
+            energy_entity: u.energy_entity || "",
+            category_id: isW ? "beyaz_esya" : isC ? "cave" : "genel",
+            parent_id: "",
+          });
+          this._markDirty();
+          this._render();
+        };
+      });
+      el.querySelectorAll("[data-del-edev]").forEach((btn) => {
+        btn.onclick = () => { devs.splice(Number(btn.dataset.delEdev), 1); this._markDirty(); this._render(); };
+      });
+      el.querySelectorAll("[data-edev]").forEach((box) => {
+        const d = devs[Number(box.dataset.edev)];
+        box.querySelectorAll("[data-ek]").forEach((inp) => {
+          inp.onchange = () => { d[inp.dataset.ek] = inp.value; this._markDirty(); };
+        });
+      });
+      el.querySelectorAll("[data-tm]").forEach((b) => {
+        b.onclick = () => { t.mode = b.dataset.tm; this._markDirty(); this._render(); };
+      });
+      const bn = (id, k) => { const i = el.querySelector(id); if (i) i.onchange = (e) => { t[k] = Number(e.target.value); this._markDirty(); }; };
+      bn("#t-ann", "annual_limit_kwh"); bn("#t-ytd", "ytd_base_kwh"); bn("#t-s", "single_price");
+      bn("#t-1", "tier1_price"); bn("#t-2", "tier2_price"); bn("#t-lim", "daily_limit_kwh");
+      bn("#t-d", "tou_day_price"); bn("#t-p", "tou_peak_price"); bn("#t-n", "tou_night_price");
+      el.querySelector("#add-inv").onclick = () => {
+        const per = el.querySelector("#inv-per").value.trim();
+        const kwh = Number(el.querySelector("#inv-kwh").value);
+        const amt = Number(el.querySelector("#inv-amt").value);
+        if (!per || !kwh || !amt) return this._toast("Dönem, kWh ve tutar girin");
+        en.invoices.push({ period: per, kwh, amount: amt });
+        this._markDirty();
+        this._render();
       };
+      el.querySelectorAll("[data-del-inv]").forEach((b) => {
+        b.onclick = () => { en.invoices.splice(Number(b.dataset.delInv), 1); this._markDirty(); this._render(); };
+      });
+    }
 
-      if (window.__FAEWOX_LOAD_ICONS) {
-        window.__FAEWOX_LOAD_ICONS().then(renderIcons);
-      }
+    // =========================================================================
+    // TAB: MAKİNELER
+    // =========================================================================
+    _renderAppliances(el, cfg) {
+      const apps = cfg.appliances || [];
+      const presets = this._data.presets || {};
+      const runtimes = this._data.appliances_runtime || {};
+      const powers = this._powerEntities();
+      const energies = this._energyEntities();
+      const notifies = (this._data.notify_services || []).map((n) => ({ id: n, label: n.replace(/^notify\./, "") }));
+
+      el.innerHTML = `
+        <div class="panel">
+          <div class="phd">
+            <span class="ptitle">${iconSvg("mdi:washing-machine", "mdi:washing-machine")}<span>Akıllı Makine Takibi</span></span>
+            <button class="btn pri sm" id="add-app">+ Makine Ekle</button>
+          </div>
+          <div class="mu">Akıllı prizin gücünden makinenin başladığını ve bittiğini algılar; <code>sensor.&lt;ad&gt;_durumu</code> ve <code>button.&lt;ad&gt;_bosaltildi</code> üretir.</div>
+        </div>
+        ${apps
+          .map((a, idx) => {
+            const rt = runtimes[a.id] || { state: "idle", power: 0, duration_min: 0, cycle_kwh: 0 };
+            return `
+              <div class="panel" data-app="${idx}">
+                <div class="phd">
+                  <span class="row">
+                    <span class="ptitle">${esc(a.name || "Yeni Makine")}</span>
+                    <span class="pill ${rt.state === "done" ? "grn" : rt.state === "running" ? "ac" : ""}">${STATE_TR[rt.state] || rt.state}</span>
+                    <span class="mu">${rt.power} W${rt.state === "running" ? ` · ${rt.duration_min} dk` : ""}</span>
+                  </span>
+                  <span class="row">
+                    ${rt.state === "done" ? `<button class="btn pri sm" data-emptied="${esc(a.id)}">Boşaltıldı</button>` : ""}
+                    <button class="btn sm" data-test-app="${idx}">Test Bildirimi</button>
+                    <button class="btn dan sm" data-del-app="${idx}">Sil</button>
+                  </span>
+                </div>
+                <div class="row" style="gap:18px;margin-bottom:14px">
+                  ${this._tgHtml("", "Takip aktif", a.enabled !== false, 'data-k="enabled"')}
+                  ${this._tgHtml("", "Bitince bildirim gönder", a.notify_enabled !== false, 'data-k="notify_enabled"')}
+                </div>
+                <div class="g4">
+                  <label class="fld"><span>Ad</span><input class="inp" type="text" data-k="name" value="${esc(a.name)}" /></label>
+                  <label class="fld"><span>Tür</span>
+                    <select class="inp" data-k="kind">
+                      ${Object.entries(presets).map(([k, p]) => `<option value="${k}" ${a.kind === k ? "selected" : ""}>${esc(p.label)}</option>`).join("")}
+                    </select>
+                  </label>
+                  <label class="fld"><span>Güç Sensörü (W)</span>
+                    <select class="inp" data-k="power_entity">
+                      <option value="">Seçin</option>
+                      ${powers.map((p) => `<option value="${p.entity_id}" ${a.power_entity === p.entity_id ? "selected" : ""}>${esc(p.entity_id)}</option>`).join("")}
+                    </select>
+                  </label>
+                  <label class="fld"><span>Enerji Sensörü (kWh)</span>
+                    <select class="inp" data-k="energy_entity">
+                      <option value="">Yok</option>
+                      ${energies.map((p) => `<option value="${p.entity_id}" ${a.energy_entity === p.entity_id ? "selected" : ""}>${esc(p.entity_id)}</option>`).join("")}
+                    </select>
+                  </label>
+                  <label class="fld"><span>Başlama (W)</span><input class="inp" type="number" data-k="start_w" value="${a.start_w ?? 50}" /></label>
+                  <label class="fld"><span>Başlama (dk)</span><input class="inp" type="number" step="0.5" data-k="start_min" value="${a.start_min ?? 2}" /></label>
+                  <label class="fld"><span>Bitiş (W)</span><input class="inp" type="number" data-k="end_w" value="${a.end_w ?? 12}" /></label>
+                  <label class="fld"><span>Bitiş (dk)</span><input class="inp" type="number" data-k="end_min" value="${a.end_min ?? 10}" /></label>
+                  <label class="fld"><span>Hatırlatma (saat)</span><input class="inp" type="number" step="0.5" data-k="remind_hours" value="${a.remind_hours ?? 1}" /></label>
+                </div>
+                <div class="sec-lbl">Bildirim Cihazları</div>
+                ${this._chipPickerHtml(`app_not_${idx}`, notifies, a.notify_services || [])}
+              </div>
+            `;
+          })
+          .join("")}
+      `;
+
+      el.querySelector("#add-app").onclick = () => {
+        cfg.appliances.push({
+          id: "makine_" + (Date.now() % 100000), name: "Çamaşır Makinesi", kind: "washer", enabled: true,
+          power_entity: "", energy_entity: "", start_w: 50, start_min: 2, end_w: 12, end_min: 10, min_kwh: 0.05,
+          remind_hours: 1, notify_enabled: true, notify_services: (this._data.notify_services || []).filter((n) => n.includes("mobile_app")),
+        });
+        this._markDirty(); this._render();
+      };
+      el.querySelectorAll("[data-del-app]").forEach((b) => { b.onclick = () => { cfg.appliances.splice(Number(b.dataset.delApp), 1); this._markDirty(); this._render(); }; });
+      el.querySelectorAll("[data-emptied]").forEach((b) => { b.onclick = async () => { await this._hass.callWS({ type: "faewox_home/mark_emptied", id: b.dataset.emptied }); this._toast("Boşaltıldı"); await this._load(); }; });
+      el.querySelectorAll("[data-test-app]").forEach((b) => {
+        b.onclick = async () => {
+          const svc = (cfg.appliances[Number(b.dataset.testApp)].notify_services || [])[0];
+          if (!svc) return this._toast("Önce bir bildirim cihazı seçin");
+          await this._hass.callWS({ type: "faewox_home/test_notify", service: svc });
+          this._toast("Test bildirimi gönderildi");
+        };
+      });
+      el.querySelectorAll("[data-app]").forEach((card) => {
+        const idx = Number(card.dataset.app);
+        const app = cfg.appliances[idx];
+        this._bindChipPicker(card, `app_not_${idx}`, () => app.notify_services, (v) => (app.notify_services = v));
+        card.querySelectorAll("[data-k]").forEach((inp) => {
+          inp.onchange = () => {
+            const k = inp.dataset.k;
+            if (inp.type === "checkbox") app[k] = inp.checked;
+            else if (inp.type === "number") app[k] = Number(inp.value);
+            else {
+              app[k] = inp.value;
+              if (k === "kind" && presets[inp.value]) {
+                Object.assign(app, { start_w: presets[inp.value].start_w, start_min: presets[inp.value].start_min, end_w: presets[inp.value].end_w, end_min: presets[inp.value].end_min, min_kwh: presets[inp.value].min_kwh });
+                this._render();
+              }
+            }
+            this._markDirty();
+          };
+        });
+      });
+    }
+
+    // =========================================================================
+    // TAB: KOMBİ
+    // =========================================================================
+    _renderCombi(el, cfg) {
+      const c = cfg.combi;
+      const climates = this._entities(["climate"]);
+
+      el.innerHTML = `
+        <div class="panel">
+          <div class="phd">
+            <span class="ptitle">${iconSvg("mdi:radiator", "mdi:radiator")}<span>Kombi Termostat &amp; Haftalık Zamanlama</span></span>
+            ${this._tgHtml("c-en", "Zamanlama aktif", Boolean(c.enabled))}
+          </div>
+          <div class="g2" style="align-items:start">
+            <div class="sub">
+              <div class="g2" style="margin-bottom:12px">
+                <label class="fld"><span>Termostat</span>
+                  <select class="inp" id="c-ent">
+                    <option value="">Seçin</option>
+                    ${climates.map((x) => `<option value="${x.entity_id}" ${c.climate_entity === x.entity_id ? "selected" : ""}>${esc(x.attributes.friendly_name || x.entity_id)}</option>`).join("")}
+                  </select>
+                </label>
+                <label class="fld"><span>Saat Dışı / Ev Boş</span>
+                  <div class="seg">
+                    <button type="button" data-ca="off" class="${c.away_mode === "off" ? "on" : ""}">Kapat</button>
+                    <button type="button" data-ca="eco" class="${c.away_mode === "eco" ? "on" : ""}">Eko Derece</button>
+                  </div>
+                </label>
+                <label class="fld"><span>Eko (°C)</span><input class="inp" id="c-eco" type="number" step="0.5" value="${c.eco_temp ?? 18}" /></label>
+                <label class="fld"><span>Konfor (°C)</span><input class="inp" id="c-comf" type="number" step="0.5" value="${c.comfort_temp ?? 22}" /></label>
+              </div>
+              ${this._tgHtml("c-pres", "Evde kimse yoksa Eko / Kapalı moda al", Boolean(c.use_presence))}
+              <div class="mu" style="margin-top:10px">00:00 bitiş saati gece yarısı (gün sonu) olarak çalışır; çalışma saatleri içinde elinle değiştirdiğin dereceye müdahale etmez.</div>
+            </div>
+            <div>
+              <div class="sec-lbl" style="margin-top:0">Haftalık Çalışma Saatleri</div>
+              ${DAYS.map(([dk, label]) => {
+                const blk = (c.schedule[dk] && c.schedule[dk][0]) || { start: "09:00", end: "00:00" };
+                const on = Boolean(c.schedule[dk] && c.schedule[dk].length);
+                return `
+                  <div class="day-row">
+                    ${this._tgHtml("", label, on, `data-day-on="${dk}"`)}
+                    <input class="inp" type="time" data-day-start="${dk}" value="${esc(blk.start)}" ${on ? "" : "disabled"} />
+                    <input class="inp" type="time" data-day-end="${dk}" value="${esc(blk.end)}" ${on ? "" : "disabled"} />
+                    <span class="pill ${on ? "grn" : ""}" style="justify-content:center">${on ? "Açık" : "Kapalı"}</span>
+                  </div>`;
+              }).join("")}
+            </div>
+          </div>
+        </div>
+      `;
+
+      el.querySelector("#c-ent").onchange = (e) => { c.climate_entity = e.target.value; this._markDirty(); };
+      el.querySelectorAll("[data-ca]").forEach((b) => { b.onclick = () => { c.away_mode = b.dataset.ca; this._markDirty(); this._render(); }; });
+      el.querySelector("#c-eco").onchange = (e) => { c.eco_temp = Number(e.target.value); this._markDirty(); };
+      el.querySelector("#c-comf").onchange = (e) => { c.comfort_temp = Number(e.target.value); this._markDirty(); };
+      el.querySelector("#c-en").onchange = (e) => { c.enabled = e.target.checked; this._markDirty(); };
+      el.querySelector("#c-pres").onchange = (e) => { c.use_presence = e.target.checked; this._markDirty(); };
+      DAYS.forEach(([dk]) => {
+        const chk = el.querySelector(`[data-day-on="${dk}"]`);
+        const st = el.querySelector(`[data-day-start="${dk}"]`);
+        const en = el.querySelector(`[data-day-end="${dk}"]`);
+        const sync = () => { c.schedule[dk] = chk.checked ? [{ start: st.value || "09:00", end: en.value || "00:00" }] : []; this._markDirty(); };
+        chk.onchange = () => { sync(); this._render(); };
+        st.onchange = sync; en.onchange = sync;
+      });
+    }
+
+    // =========================================================================
+    // TAB: KİŞİLER & PİLLER
+    // =========================================================================
+    _renderPresence(el, cfg) {
+      const p = cfg.presence;
+      const b = cfg.battery;
+      const personItems = this._entities(["person"]).map((x) => ({ id: x.entity_id, label: x.attributes.friendly_name || x.entity_id, dot: x.state === "home" ? "#2DD4A7" : "#EE6A5F" }));
+      const notifyItems = (this._data.notify_services || []).map((n) => ({ id: n, label: n.replace(/^notify\./, "") }));
+      const devItems = this._entities(["light", "switch", "media_player", "climate"]).map((x) => ({ id: x.entity_id, label: x.attributes.friendly_name || x.entity_id, dot: x.state === "on" || x.state === "heat" ? "#22E6F5" : "#475569" }));
+      const doorItems = this._entities(["binary_sensor"]).filter((x) => x.attributes.device_class === "door" || x.entity_id.includes("contact") || x.entity_id.includes("kapi")).map((x) => ({ id: x.entity_id, label: x.attributes.friendly_name || x.entity_id, dot: x.state === "on" ? "#EE6A5F" : "#2DD4A7" }));
+      const bats = this._data.batteries || [];
+
+      el.innerHTML = `
+        <div class="panel">
+          <div class="phd">
+            <span class="ptitle">${iconSvg("mdi:account-group", "mdi:account-group")}<span>Kişiler &amp; Evde / Dışarıda</span></span>
+            ${this._tgHtml("p-en", "Kişi otomasyonları aktif", Boolean(p.enabled))}
+          </div>
+          <div class="row" style="gap:16px;margin-bottom:14px">
+            ${this._tgHtml("p-nl", "Evden çıkınca bildir", Boolean(p.notify_on_leave))}
+            ${this._tgHtml("p-na", "Eve gelince bildir", Boolean(p.notify_on_arrive))}
+            ${this._tgHtml("p-sun", "Sadece gün batımından sonra aç", Boolean(p.arrive_only_after_sunset))}
+          </div>
+          <div class="g2">
+            <div><div class="sec-lbl" style="margin-top:0">Kişiler</div>${this._chipPickerHtml("p_persons", personItems, p.persons)}</div>
+            <div><div class="sec-lbl" style="margin-top:0">Bildirim Cihazları</div>${this._chipPickerHtml("p_notify", notifyItems, p.notify_services)}</div>
+            <div><div class="sec-lbl">Evden Çıkınca Kapatılacaklar</div>${this._chipPickerHtml("p_off", devItems, p.leave_turn_off, "Cihaz ara...")}</div>
+            <div><div class="sec-lbl">Eve Gelince Açılacaklar</div>${this._chipPickerHtml("p_on", devItems, p.arrive_turn_on, "Cihaz ara...")}</div>
+          </div>
+          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--ln)">
+            <div style="margin-bottom:8px">${this._tgHtml("p-door-en", "Ev boşken kapı açılırsa acil bildirim gönder", Boolean(p.door_alert_enabled))}</div>
+            ${this._chipPickerHtml("p_doors", doorItems, p.door_sensors)}
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="phd">
+            <span class="ptitle">${iconSvg("mdi:battery-charging", "mdi:battery")}<span>Otomatik Pil Takibi (${bats.length})</span></span>
+            <div class="row">${this._tgHtml("b-en", "Günlük bildirim aktif", Boolean(b.enabled))}<button class="btn sm" id="b-check">Şimdi Kontrol Et</button></div>
+          </div>
+          <div class="g3" style="margin-bottom:12px">
+            <label class="fld"><span>Düşük Pil Eşiği (%)</span><input class="inp" id="b-thr" type="number" min="5" max="80" value="${b.threshold ?? 20}" /></label>
+            <label class="fld"><span>Kontrol Saati</span><input class="inp" id="b-time" type="time" value="${esc(b.check_time || "10:00")}" /></label>
+          </div>
+          <div class="sec-lbl">Pil Bildirim Cihazları</div>
+          ${this._chipPickerHtml("b_notify", notifyItems, b.notify_services)}
+          <div class="sec-lbl">Canlı Pil Seviyeleri</div>
+          <div class="row">${bats.map((x) => `<span class="pill ${x.low ? "red" : "grn"}">${esc(x.name)}: %${x.level}</span>`).join("")}</div>
+        </div>
+      `;
+
+      el.querySelector("#p-en").onchange = (e) => { p.enabled = e.target.checked; this._markDirty(); };
+      el.querySelector("#p-nl").onchange = (e) => { p.notify_on_leave = e.target.checked; this._markDirty(); };
+      el.querySelector("#p-na").onchange = (e) => { p.notify_on_arrive = e.target.checked; this._markDirty(); };
+      el.querySelector("#p-sun").onchange = (e) => { p.arrive_only_after_sunset = e.target.checked; this._markDirty(); };
+      el.querySelector("#p-door-en").onchange = (e) => { p.door_alert_enabled = e.target.checked; this._markDirty(); };
+      el.querySelector("#b-en").onchange = (e) => { b.enabled = e.target.checked; this._markDirty(); };
+      el.querySelector("#b-thr").onchange = (e) => { b.threshold = Number(e.target.value) || 20; this._markDirty(); };
+      el.querySelector("#b-time").onchange = (e) => { b.check_time = e.target.value; this._markDirty(); };
+      this._bindChipPicker(el, "p_persons", () => p.persons, (v) => (p.persons = v));
+      this._bindChipPicker(el, "p_notify", () => p.notify_services, (v) => (p.notify_services = v));
+      this._bindChipPicker(el, "p_off", () => p.leave_turn_off, (v) => (p.leave_turn_off = v));
+      this._bindChipPicker(el, "p_on", () => p.arrive_turn_on, (v) => (p.arrive_turn_on = v));
+      this._bindChipPicker(el, "p_doors", () => p.door_sensors, (v) => (p.door_sensors = v));
+      this._bindChipPicker(el, "b_notify", () => b.notify_services, (v) => (b.notify_services = v));
+      el.querySelector("#b-check").onclick = async () => {
+        const res = await this._hass.callWS({ type: "faewox_home/check_batteries" });
+        this._toast(res.low?.length ? `${res.low.length} düşük pil bildirildi` : "Tüm piller iyi");
+        await this._load();
+      };
+    }
+
+    // =========================================================================
+    // TAB: SAHNELER
+    // =========================================================================
+    _renderScenes(el, cfg) {
+      const rooms = cfg.rooms || [];
+      const lightItems = this._entities(["light", "select", "switch", "cover"]).map((x) => {
+        const rgb = x.attributes.rgb_color;
+        const dot = x.state === "on" ? (rgb ? `rgb(${rgb[0]},${rgb[1]},${rgb[2]})` : "#22E6F5") : "#475569";
+        return { id: x.entity_id, label: x.attributes.friendly_name || x.entity_id, dot };
+      });
+
+      el.innerHTML = `
+        <div class="panel">
+          <div class="phd">
+            <span class="ptitle">${iconSvg("mdi:palette", "mdi:palette")}<span>Tek Tıkla Işık &amp; WLED Sahneleri</span></span>
+            <button class="btn pri sm" id="add-room">+ Yeni Oda Grubu</button>
+          </div>
+          <div class="mu">Işıklarını istediğin renk/parlaklığa getirip <strong>Anlık Durumu Kaydet</strong>'e bas; HA'da otomatik <code>select.&lt;oda&gt;_sahne</code> oluşur.</div>
+        </div>
+        ${rooms
+          .map(
+            (r, idx) => `
+          <div class="panel" data-room="${idx}">
+            <div class="phd">
+              <span class="ptitle">${esc(r.name || "Oda")} <span class="pill ac">${(r.scenes || []).length} sahne</span></span>
+              <button class="btn dan sm" data-del-room="${idx}">Grubu Sil</button>
+            </div>
+            <div class="g2" style="margin-bottom:10px">
+              <label class="fld"><span>Oda Adı</span><input class="inp" type="text" data-rk="name" value="${esc(r.name)}" /></label>
+              <div style="display:flex;align-items:flex-end;gap:8px">
+                <input class="inp" type="text" placeholder="Yeni sahne adı (Sinema, Chinatown...)" data-sc-name="${idx}" />
+                <button class="btn pri" data-capture="${idx}">📸 Kaydet</button>
+              </div>
+            </div>
+            <div class="sec-lbl">Dahil Işıklar &amp; WLED Presetleri</div>
+            ${this._chipPickerHtml(`room_ent_${idx}`, lightItems, r.entities, "Işık veya WLED ara...")}
+            ${
+              (r.scenes || []).length
+                ? `<div class="sc-grid">
+                    ${(r.scenes || [])
+                      .map((s, sidx) => {
+                        const dots = Object.values(s.states || {}).map((st) => (st.state === "off" ? "#334155" : st.rgb_color ? `rgb(${st.rgb_color[0]},${st.rgb_color[1]},${st.rgb_color[2]})` : "#22E6F5")).slice(0, 8);
+                        return `
+                          <div class="sc-card">
+                            <div class="row" style="justify-content:space-between"><strong>${esc(s.name)}</strong><span class="mu">${Object.keys(s.states || {}).length} cihaz</span></div>
+                            <div class="swatches">${dots.map((d) => `<span class="swatch" style="background:${d}"></span>`).join("")}</div>
+                            <div class="row">
+                              <button class="btn pri sm" style="flex:1" data-act-room="${esc(r.id)}" data-act-scene="${esc(s.name)}">▶ Uygula</button>
+                              <button class="btn sm" data-recap-room="${idx}" data-recap-name="${esc(s.name)}" title="Güncelle">⟳</button>
+                              <button class="btn dan sm" data-del-sc-room="${idx}" data-del-sc-idx="${sidx}" title="Sil">✕</button>
+                            </div>
+                          </div>`;
+                      })
+                      .join("")}
+                  </div>`
+                : `<div class="mu" style="margin-top:10px">Henüz sahne yok.</div>`
+            }
+          </div>`
+          )
+          .join("")}
+      `;
+
+      el.querySelector("#add-room").onclick = () => { cfg.rooms.push({ id: "cave_" + (Date.now() % 10000), name: "Cave", entities: [], scenes: [] }); this._markDirty(); this._render(); };
+      el.querySelectorAll("[data-del-room]").forEach((b) => { b.onclick = () => { cfg.rooms.splice(Number(b.dataset.delRoom), 1); this._markDirty(); this._render(); }; });
+      el.querySelectorAll("[data-room]").forEach((card) => {
+        const idx = Number(card.dataset.room);
+        const room = cfg.rooms[idx];
+        card.querySelector('[data-rk="name"]').onchange = (e) => { room.name = e.target.value; this._markDirty(); };
+        this._bindChipPicker(card, `room_ent_${idx}`, () => room.entities, (v) => (room.entities = v));
+      });
+      const doCapture = async (idx, nm) => {
+        const room = cfg.rooms[idx];
+        if (!room.entities?.length) return this._toast("Önce en az bir ışık seçin");
+        await this._save();
+        await this._hass.callWS({ type: "faewox_home/capture_scene", room_id: room.id, scene_name: nm });
+        this._toast(`"${nm}" kaydedildi`);
+        await this._load();
+      };
+      el.querySelectorAll("[data-capture]").forEach((b) => {
+        b.onclick = async () => {
+          const idx = Number(b.dataset.capture);
+          const nm = (el.querySelector(`[data-sc-name="${idx}"]`).value || "").trim();
+          if (!nm) return this._toast("Sahne adı yazın");
+          await doCapture(idx, nm);
+        };
+      });
+      el.querySelectorAll("[data-recap-room]").forEach((b) => { b.onclick = () => doCapture(Number(b.dataset.recapRoom), b.dataset.recapName); });
+      el.querySelectorAll("[data-act-scene]").forEach((b) => {
+        b.onclick = async () => {
+          await this._hass.callWS({ type: "faewox_home/activate_scene", room_id: b.dataset.actRoom, scene_name: b.dataset.actScene });
+          this._toast(`"${b.dataset.actScene}" uygulandı`);
+        };
+      });
+      el.querySelectorAll("[data-del-sc-idx]").forEach((b) => {
+        b.onclick = () => { cfg.rooms[Number(b.dataset.delScRoom)].scenes.splice(Number(b.dataset.delScIdx), 1); this._markDirty(); this._render(); };
+      });
     }
   }
 

@@ -1,4 +1,4 @@
-/* Faewox Home Frontend: Colored Icon Engine (faewox:) + Clock/Weather Card */
+/* Faewox Home Frontend v0.4.0: Colored Icon Engine (faewox:) + Configurable Clock/Weather Card */
 (function () {
   if (window.__FAEWOX_FRONTEND_LOADED) return;
   window.__FAEWOX_FRONTEND_LOADED = true;
@@ -196,11 +196,15 @@
         : "";
       return {
         entity: weather,
+        layout: "stacked", // stacked | horizontal | inline
+        show_clock: true,
         show_date: true,
         show_weather: true,
         transparent: false,
         align: "center",
         clock_size: 48,
+        info_size: 19,
+        icon_size: 26,
       };
     }
 
@@ -208,11 +212,15 @@
       this._config = Object.assign(
         {
           entity: "",
+          layout: "stacked",
+          show_clock: true,
           show_date: true,
           show_weather: true,
           transparent: false,
           align: "center",
           clock_size: 48,
+          info_size: 19,
+          icon_size: 26,
         },
         config || {}
       );
@@ -240,7 +248,7 @@
     }
 
     getCardSize() {
-      return 2;
+      return this._config.layout === "inline" ? 1 : 2;
     }
 
     _render() {
@@ -250,8 +258,13 @@
       const mm = String(now.getMinutes()).padStart(2, "0");
       const dateStr = `${DAYS_TR[now.getDay()]}, ${now.getDate()} ${MONTHS_TR[now.getMonth()]}`;
 
+      const showClock = cfg.show_clock !== false;
+      const showDate = cfg.show_date !== false;
+      const showWeather = cfg.show_weather !== false;
+      const layout = cfg.layout || "stacked"; // stacked | horizontal | inline
+
       let weatherHtml = "";
-      if (cfg.show_weather !== false && this._hass && cfg.entity) {
+      if (showWeather && this._hass && cfg.entity) {
         const st = this._hass.states[cfg.entity];
         if (st) {
           const state = st.state;
@@ -276,11 +289,33 @@
         }
       }
 
+      const clockHtml = showClock ? `<div class="clock">${hh}:${mm}</div>` : "";
+      const dateHtml = showDate ? `<div class="date">${dateStr}</div>` : "";
+      const hasRight = Boolean(dateHtml || weatherHtml);
+
+      let bodyHtml = "";
+      if (layout === "horizontal") {
+        bodyHtml = `
+          ${clockHtml}
+          ${showClock && hasRight ? `<div class="vdiv"></div>` : ""}
+          ${hasRight ? `<div class="meta">${dateHtml}${weatherHtml}</div>` : ""}
+        `;
+      } else if (layout === "inline") {
+        const parts = [clockHtml, dateHtml, weatherHtml].filter(Boolean);
+        bodyHtml = parts.join(`<span class="sep">·</span>`);
+      } else {
+        bodyHtml = `${clockHtml}${dateHtml}${weatherHtml}`;
+      }
+
       const align = cfg.align || "center";
+      const justify =
+        align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center";
       const clockSize = Number(cfg.clock_size) || 48;
+      const infoSize = Number(cfg.info_size) || Math.max(13, Math.round(clockSize * 0.4));
+      const iconSize = Number(cfg.icon_size) || Math.max(20, Math.round(infoSize * 1.35));
       const bgStyle = cfg.transparent
         ? "background:transparent;box-shadow:none;border:none;"
-        : "background:var(--ha-card-background, rgba(16, 18, 24, 0.85));border-radius:var(--ha-card-border-radius, 16px);";
+        : "background:var(--ha-card-background, #131417);border:1px solid rgba(255,255,255,.06);border-radius:var(--ha-card-border-radius, 16px);";
 
       this.shadowRoot.innerHTML = `
         <style>
@@ -289,40 +324,59 @@
             ${bgStyle}
             padding: 16px 20px;
             display: flex;
-            flex-direction: column;
-            align-items: ${align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center"};
-            justify-content: center;
-            gap: 4px;
+            flex-direction: ${layout === "stacked" ? "column" : "row"};
+            align-items: ${layout === "stacked" ? justify : "center"};
+            justify-content: ${justify};
+            gap: ${layout === "horizontal" ? "18px" : layout === "inline" ? "14px" : "4px"};
+            flex-wrap: ${layout === "inline" ? "wrap" : "nowrap"};
             font-family: var(--paper-font-body1_-_font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
-            color: var(--primary-text-color, #ffffff);
+            color: var(--primary-text-color, #ECEDEE);
             cursor: ${cfg.entity ? "pointer" : "default"};
           }
           .clock {
             font-size: ${clockSize}px;
             font-weight: 700;
-            line-height: 1.05;
-            letter-spacing: 0.5px;
+            line-height: 1.02;
+            letter-spacing: 0.4px;
             font-variant-numeric: tabular-nums;
           }
+          .vdiv {
+            width: 1px;
+            align-self: stretch;
+            min-height: ${Math.max(32, Math.round(clockSize * 0.85))}px;
+            background: rgba(255,255,255,0.12);
+          }
+          .meta {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 4px;
+          }
+          .sep {
+            color: rgba(255,255,255,0.28);
+            font-size: ${infoSize}px;
+          }
           .date {
-            font-size: ${Math.max(13, Math.round(clockSize * 0.42))}px;
+            font-size: ${infoSize}px;
             font-weight: 400;
-            color: var(--secondary-text-color, rgba(255,255,255,0.78));
-            margin-top: 2px;
+            color: var(--secondary-text-color, #B3B7BE);
+            line-height: 1.25;
           }
           .weather {
             display: inline-flex;
             align-items: center;
             gap: 8px;
-            margin-top: 6px;
-            font-size: ${Math.max(13, Math.round(clockSize * 0.4))}px;
+            font-size: ${infoSize}px;
+            line-height: 1.25;
+            ${layout === "stacked" ? "margin-top:4px;" : ""}
           }
           .w-ic {
-            width: ${Math.max(20, Math.round(clockSize * 0.55))}px;
-            height: ${Math.max(20, Math.round(clockSize * 0.55))}px;
+            width: ${iconSize}px;
+            height: ${iconSize}px;
             display: inline-flex;
             align-items: center;
             justify-content: center;
+            flex: none;
           }
           .w-ic svg {
             width: 100%;
@@ -331,29 +385,26 @@
           }
           .temp {
             font-weight: 700;
-            color: var(--primary-text-color, #ffffff);
+            color: var(--primary-text-color, #ECEDEE);
           }
           .cond {
             font-weight: 400;
-            color: var(--secondary-text-color, rgba(255,255,255,0.82));
+            color: var(--secondary-text-color, #B3B7BE);
           }
         </style>
-        <div class="card">
-          <div class="clock">${hh}:${mm}</div>
-          ${cfg.show_date !== false ? `<div class="date">${dateStr}</div>` : ""}
-          ${weatherHtml}
-        </div>
+        <div class="card">${bodyHtml}</div>
       `;
 
       const cardEl = this.shadowRoot.querySelector(".card");
       if (cardEl && cfg.entity) {
         cardEl.onclick = () => {
-          const ev = new CustomEvent("hass-more-info", {
-            bubbles: true,
-            composed: true,
-            detail: { entityId: cfg.entity },
-          });
-          this.dispatchEvent(ev);
+          this.dispatchEvent(
+            new CustomEvent("hass-more-info", {
+              bubbles: true,
+              composed: true,
+              detail: { entityId: cfg.entity },
+            })
+          );
         };
       }
     }
@@ -386,6 +437,7 @@
           detail: { config: this._config },
         })
       );
+      this._render();
     }
 
     _render() {
@@ -395,63 +447,83 @@
             .filter((e) => e.startsWith("weather."))
             .sort()
         : [];
+      const layout = c.layout || "stacked";
+      const align = c.align || "center";
+
       this.shadowRoot.innerHTML = `
         <style>
-          .wrap { display: grid; gap: 12px; padding: 8px 0; font-family: inherit; }
-          label { display: grid; gap: 4px; font-size: 13px; color: var(--primary-text-color); }
+          .wrap { display: grid; gap: 14px; padding: 8px 0; font-family: inherit; color: var(--primary-text-color, #ECEDEE); }
+          label.fld { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
           select, input[type="number"] {
-            padding: 8px; border-radius: 8px; border: 1px solid var(--divider-color, #444);
-            background: var(--card-background-color, #1c1c1c); color: var(--primary-text-color, #fff);
+            height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14);
+            background: var(--card-background-color, #18191D); color: var(--primary-text-color, #fff); font-size: 13px;
           }
-          .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+          .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); }
+          .seg button {
+            flex: 1; height: 30px; padding: 0 10px; border: none; border-radius: 7px;
+            background: none; color: #B3B7BE; font-size: 12.5px; font-weight: 500; cursor: pointer;
+          }
+          .seg button.on { background: #22E6F5; color: #0B0C0E; font-weight: 700; }
+          .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+          .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
           .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
         </style>
         <div class="wrap">
-          <label>
+          <div class="row">
+            <label class="chk"><input id="show_clock" type="checkbox" ${c.show_clock !== false ? "checked" : ""} /> Saat</label>
+            <label class="chk"><input id="show_date" type="checkbox" ${c.show_date !== false ? "checked" : ""} /> Tarih</label>
+            <label class="chk"><input id="show_weather" type="checkbox" ${c.show_weather !== false ? "checked" : ""} /> Hava Durumu</label>
+            <label class="chk"><input id="transparent" type="checkbox" ${c.transparent ? "checked" : ""} /> Şeffaf Zemin</label>
+          </div>
+
+          <label class="fld">
             Hava Durumu Varlığı
             <select id="entity">
               <option value="">Seçilmedi</option>
-              ${weathers
-                .map(
-                  (w) =>
-                    `<option value="${w}" ${c.entity === w ? "selected" : ""}>${w}</option>`
-                )
-                .join("")}
+              ${weathers.map((w) => `<option value="${w}" ${c.entity === w ? "selected" : ""}>${w}</option>`).join("")}
             </select>
           </label>
-          <div class="row">
-            <label style="flex:1">
-              Saat Boyutu (px)
-              <input id="clock_size" type="number" min="24" max="96" value="${c.clock_size || 48}" />
-            </label>
-            <label style="flex:1">
-              Hizalama
-              <select id="align">
-                <option value="center" ${(c.align || "center") === "center" ? "selected" : ""}>Orta</option>
-                <option value="left" ${c.align === "left" ? "selected" : ""}>Sol</option>
-                <option value="right" ${c.align === "right" ? "selected" : ""}>Sağ</option>
-              </select>
-            </label>
-          </div>
-          <div class="row">
-            <label class="chk"><input id="show_date" type="checkbox" ${c.show_date !== false ? "checked" : ""} /> Tarihi göster</label>
-            <label class="chk"><input id="show_weather" type="checkbox" ${c.show_weather !== false ? "checked" : ""} /> Hava durumunu göster</label>
-            <label class="chk"><input id="transparent" type="checkbox" ${c.transparent ? "checked" : ""} /> Şeffaf arka plan</label>
+
+          <label class="fld">
+            Yerleşim Düzeni
+            <div class="seg">
+              <button type="button" data-lay="stacked" class="${layout === "stacked" ? "on" : ""}">Alt Alta</button>
+              <button type="button" data-lay="horizontal" class="${layout === "horizontal" ? "on" : ""}">Yan Yana</button>
+              <button type="button" data-lay="inline" class="${layout === "inline" ? "on" : ""}">Tek Satır</button>
+            </div>
+          </label>
+
+          <label class="fld">
+            Hizalama
+            <div class="seg">
+              <button type="button" data-al="left" class="${align === "left" ? "on" : ""}">Sol</button>
+              <button type="button" data-al="center" class="${align === "center" ? "on" : ""}">Orta</button>
+              <button type="button" data-al="right" class="${align === "right" ? "on" : ""}">Sağ</button>
+            </div>
+          </label>
+
+          <div class="grid3">
+            <label class="fld">Saat (px)<input id="clock_size" type="number" min="20" max="96" value="${c.clock_size || 48}" /></label>
+            <label class="fld">Yazı (px)<input id="info_size" type="number" min="11" max="36" value="${c.info_size || 19}" /></label>
+            <label class="fld">İkon (px)<input id="icon_size" type="number" min="16" max="56" value="${c.icon_size || 26}" /></label>
           </div>
         </div>
       `;
-      this.shadowRoot.getElementById("entity").onchange = (e) =>
-        this._emit({ entity: e.target.value });
-      this.shadowRoot.getElementById("clock_size").onchange = (e) =>
-        this._emit({ clock_size: Number(e.target.value) || 48 });
-      this.shadowRoot.getElementById("align").onchange = (e) =>
-        this._emit({ align: e.target.value });
-      this.shadowRoot.getElementById("show_date").onchange = (e) =>
-        this._emit({ show_date: e.target.checked });
-      this.shadowRoot.getElementById("show_weather").onchange = (e) =>
-        this._emit({ show_weather: e.target.checked });
-      this.shadowRoot.getElementById("transparent").onchange = (e) =>
-        this._emit({ transparent: e.target.checked });
+
+      this.shadowRoot.getElementById("entity").onchange = (e) => this._emit({ entity: e.target.value });
+      this.shadowRoot.getElementById("show_clock").onchange = (e) => this._emit({ show_clock: e.target.checked });
+      this.shadowRoot.getElementById("show_date").onchange = (e) => this._emit({ show_date: e.target.checked });
+      this.shadowRoot.getElementById("show_weather").onchange = (e) => this._emit({ show_weather: e.target.checked });
+      this.shadowRoot.getElementById("transparent").onchange = (e) => this._emit({ transparent: e.target.checked });
+      this.shadowRoot.getElementById("clock_size").onchange = (e) => this._emit({ clock_size: Number(e.target.value) || 48 });
+      this.shadowRoot.getElementById("info_size").onchange = (e) => this._emit({ info_size: Number(e.target.value) || 19 });
+      this.shadowRoot.getElementById("icon_size").onchange = (e) => this._emit({ icon_size: Number(e.target.value) || 26 });
+      this.shadowRoot.querySelectorAll("[data-lay]").forEach((b) => {
+        b.onclick = () => this._emit({ layout: b.dataset.lay });
+      });
+      this.shadowRoot.querySelectorAll("[data-al]").forEach((b) => {
+        b.onclick = () => this._emit({ align: b.dataset.al });
+      });
     }
   }
 
@@ -459,10 +531,7 @@
     customElements.define("faewox-clock-weather-card", FaewoxClockWeatherCard);
   }
   if (!customElements.get("faewox-clock-weather-card-editor")) {
-    customElements.define(
-      "faewox-clock-weather-card-editor",
-      FaewoxClockWeatherCardEditor
-    );
+    customElements.define("faewox-clock-weather-card-editor", FaewoxClockWeatherCardEditor);
   }
 
   window.customCards = window.customCards || [];
@@ -470,7 +539,7 @@
     window.customCards.push({
       type: "faewox-clock-weather-card",
       name: "Faewox Saat & Hava Durumu",
-      description: "Minimalist saat, Türkçe tarih ve renkli hava durumu kartı",
+      description: "Alt alta, yan yana veya tek satır; boyut ve bileşen ayarlı saat + Türkçe tarih + renkli hava durumu kartı",
       preview: true,
     });
   }
