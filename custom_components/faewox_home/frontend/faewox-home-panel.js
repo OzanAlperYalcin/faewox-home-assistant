@@ -1,13 +1,15 @@
-/* Faewox Home Panel v0.4.1 — Lemur-Inspired Obsidian Studio + Neon Cyan/Magenta Icon Palette */
+/* Faewox Home Panel v0.5.0 — Lemur-Inspired Obsidian Studio + Clean UX + Light Tile Studio */
 (function () {
-  // Ensure frontend bundle (Clock/Weather card + 1,751 colored icons) is always loaded even on cold /faewox-home loads
+  // Ensure frontend bundle (Clock/Weather + Light Tile + 1,751 colored icons) is always loaded even on cold /faewox-home loads
   if (!window.__FAEWOX_FRONTEND_LOADED && !document.querySelector('script[data-faewox-fe]')) {
     const s = document.createElement("script");
-    s.src = "/faewox_home/faewox-home-frontend.js?v=0.4.1";
+    s.src = "/faewox_home/faewox-home-frontend.js?v=0.5.0";
     s.dataset.faewoxFe = "1";
     s.onload = () => window.dispatchEvent(new CustomEvent("faewox-frontend-ready"));
     document.head.appendChild(s);
   }
+
+  const NOISE_RE = /(auto_off|auto_update|child_lock|power_outage|network_indicator|detach_relay|overload|proportional|multiline|text_font|screen_size|water_flow|active_map|cloud_connection|clock_format|clock_show|display_mode|text_animation|text_color|text_perfect|power_on_behavior|turbo_mode|delayed_power|outlet_control|_led$|_mute)/i;
 
   const DAYS = [
     ["mon", "Pazartesi"],
@@ -86,6 +88,8 @@
       this._dirty = false;
       this._iconQuery = "";
       this._chipFilters = {};
+      this._openPickers = {};
+      this._studioMode = "clock"; // clock | light
       this._loaded = false;
       this._cw = {
         entity: "",
@@ -98,6 +102,15 @@
         clock_size: 52,
         info_size: 19,
         icon_size: 26,
+      };
+      this._lt = {
+        entity: "",
+        name: "",
+        icon: "faewox:ceiling-light",
+        tap_action: "toggle",
+        hold_action: "popup",
+        preset_entity: "",
+        segments: [],
       };
       this._onIcons = () => {
         if (this._loaded) this._render();
@@ -117,8 +130,11 @@
       const first = !this._hass;
       this._hass = hass;
       if (first) {
-        const w = Object.keys(hass.states || {}).find((e) => e.startsWith("weather.")) || "";
+        const keys = Object.keys(hass.states || {});
+        const w = keys.find((e) => e.startsWith("weather.")) || "";
+        const l = keys.find((e) => e.startsWith("light.")) || "";
         if (!this._cw.entity && w) this._cw.entity = w;
+        if (!this._lt.entity && l) this._lt.entity = l;
         if (window.__FAEWOX_ICONS) window.__FAEWOX_ICONS.listeners.add(this._onIcons);
         if (window.__FAEWOX_LOAD_ICONS) window.__FAEWOX_LOAD_ICONS();
         this._load();
@@ -168,11 +184,15 @@
       await this._load();
     }
 
-    _entities(domains) {
+    _entities(domains, filterNoise = false) {
       if (!this._hass) return [];
       const set = new Set(domains);
       return Object.values(this._hass.states)
-        .filter((s) => set.has(s.entity_id.split(".")[0]))
+        .filter((s) => {
+          if (!set.has(s.entity_id.split(".")[0])) return false;
+          if (filterNoise && NOISE_RE.test(s.entity_id)) return false;
+          return true;
+        })
         .sort((a, b) =>
           (a.attributes.friendly_name || a.entity_id).localeCompare(
             b.attributes.friendly_name || b.entity_id,
@@ -221,6 +241,8 @@
 
     _chipPickerHtml(pickerId, items, selectedList, placeholder = "Ara...") {
       const sel = new Set(selectedList || []);
+      const open = Boolean(this._openPickers[pickerId]);
+      const selectedItems = items.filter((it) => sel.has(it.id));
       const q = (this._chipFilters[pickerId] || "").toLowerCase().trim();
       const filtered = items.filter(
         (it) =>
@@ -228,33 +250,63 @@
           it.label.toLowerCase().includes(q) ||
           it.id.toLowerCase().includes(q)
       );
+
+      // Compact summary view by default — zero clutter! Click "Düzenle" to expand searchable picker.
       return `
         <div class="picker" data-picker="${esc(pickerId)}">
+          <div class="row" style="justify-content:space-between;${open ? "margin-bottom:8px" : ""}">
+            <div class="chips" style="max-height:none;flex:1">
+              ${
+                selectedItems.length
+                  ? selectedItems
+                      .map((it) => {
+                        const dot = it.dot ? `<span class="dot" style="background:${it.dot}"></span>` : "";
+                        return `<button type="button" class="chip on" data-pid="${esc(pickerId)}" data-val="${esc(it.id)}" title="Kaldırmak için tıkla">${dot}<span>${esc(it.label)}</span><span class="ck">×</span></button>`;
+                      })
+                      .join("")
+                  : `<span class="mu">Henüz seçilmedi</span>`
+              }
+            </div>
+            <button type="button" class="btn sm" data-ptog="${esc(pickerId)}">${open ? "Tamam" : `+ Seç (${items.length})`}</button>
+          </div>
           ${
-            items.length > 6
-              ? `<input type="text" class="inp p-search" data-psearch="${esc(pickerId)}" placeholder="${esc(placeholder)}" value="${esc(this._chipFilters[pickerId] || "")}" />`
+            open
+              ? `
+                <div style="border-top:1px solid var(--ln);padding-top:8px">
+                  ${
+                    items.length > 5
+                      ? `<input type="text" class="inp p-search" data-psearch="${esc(pickerId)}" placeholder="${esc(placeholder)}" value="${esc(this._chipFilters[pickerId] || "")}" />`
+                      : ""
+                  }
+                  <div class="chips">
+                    ${
+                      filtered.length
+                        ? filtered
+                            .map((it) => {
+                              const on = sel.has(it.id);
+                              const dot = it.dot ? `<span class="dot" style="background:${it.dot}"></span>` : "";
+                              return `<button type="button" class="chip ${on ? "on" : ""}" data-pid="${esc(pickerId)}" data-val="${esc(it.id)}" title="${esc(it.id)}">${dot}<span>${esc(it.label)}</span>${on ? '<span class="ck">✓</span>' : ""}</button>`;
+                            })
+                            .join("")
+                        : `<span class="mu">Eşleşen öğe yok</span>`
+                    }
+                  </div>
+                </div>
+              `
               : ""
           }
-          <div class="chips">
-            ${
-              filtered.length
-                ? filtered
-                    .map((it) => {
-                      const on = sel.has(it.id);
-                      const dot = it.dot
-                        ? `<span class="dot" style="background:${it.dot}"></span>`
-                        : "";
-                      return `<button type="button" class="chip ${on ? "on" : ""}" data-pid="${esc(pickerId)}" data-val="${esc(it.id)}" title="${esc(it.id)}">${dot}<span>${esc(it.label)}</span>${on ? '<span class="ck">✓</span>' : ""}</button>`;
-                    })
-                    .join("")
-                : `<span class="mu">Eşleşen öğe yok</span>`
-            }
-          </div>
         </div>
       `;
     }
 
     _bindChipPicker(root, pickerId, getArr, setArr) {
+      const tog = root.querySelector(`[data-ptog="${pickerId}"]`);
+      if (tog) {
+        tog.onclick = () => {
+          this._openPickers[pickerId] = !this._openPickers[pickerId];
+          this._render();
+        };
+      }
       const search = root.querySelector(`[data-psearch="${pickerId}"]`);
       if (search) {
         search.oninput = (e) => {
@@ -300,7 +352,7 @@
         ["combi", "Kombi", "mdi:radiator", combiSt ? `${combiSt.attributes.current_temperature ?? "—"}°` : "—"],
         ["presence", "Kişiler & Piller", "mdi:account-group", lowBats ? `⚠ ${lowBats}` : `${homeCount}/${persons.length}`],
         ["scenes", "Sahneler", "mdi:palette", `${(cfg.rooms || []).reduce((a, r) => a + (r.scenes || []).length, 0)}`],
-        ["cards", "Kartlar & İkonlar", "mdi:sparkles", "1.751"],
+        ["cards", "Kartlar & İkonlar", "mdi:lightbulb", "1.751"],
       ];
 
       this.shadowRoot.innerHTML = `
@@ -364,8 +416,10 @@
           .rb.on .cb { background: var(--acs); color: var(--ac); }
 
           /* Containers & Surfaces */
+          #content { display: flex; flex-direction: column; gap: 12px; }
           .panel { background: var(--s1); border: 1px solid var(--ln); border-radius: var(--r1); padding: 16px; }
-          .panel + .panel { margin-top: 12px; }
+          .g3-fixed { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+          .g3-fixed > * { min-width: 0; }
           .phd { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
           .ptitle { display: inline-flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 700; color: var(--tx); }
           .sec-lbl { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--mu); margin: 14px 0 8px; }
@@ -561,83 +615,172 @@
         .join("\n");
     }
 
+    _ltYaml() {
+      const l = this._lt;
+      const lines = [
+        `type: custom:faewox-light-tile-card`,
+        l.entity ? `entity: ${l.entity}` : null,
+        l.name ? `name: ${l.name}` : null,
+        l.icon ? `icon: ${l.icon}` : null,
+        `tap_action: ${l.tap_action}`,
+        `hold_action: ${l.hold_action}`,
+        l.preset_entity ? `preset_entity: ${l.preset_entity}` : null,
+      ].filter(Boolean);
+      if (l.segments && l.segments.length) {
+        lines.push("segments:");
+        l.segments.forEach((s) => lines.push(`  - ${s}`));
+      }
+      return lines.join("\n");
+    }
+
     _renderCards(el) {
       const c = this._cw;
+      const l = this._lt;
       const weathers = this._entities(["weather"]);
+      const lights = this._entities(["light"]);
+      const selects = this._entities(["select"], true);
       if (!c.entity && weathers.length) c.entity = weathers[0].entity_id;
+      if (!l.entity && lights.length) l.entity = lights[0].entity_id;
+
+      const isClock = this._studioMode === "clock";
 
       el.innerHTML = `
-        <div class="studio">
-          <!-- LEFT: Live Preview Stage + Live YAML -->
-          <div class="panel">
-            <div class="phd">
-              <span class="ptitle">${iconSvg("mdi:weather-partly-cloudy", "mdi:weather-partly-cloudy")}<span>Canlı Önizleme · Saat &amp; Hava Durumu</span></span>
-              <button class="btn pri sm" id="copy-yaml">YAML Kopyala</button>
+        <div class="panel" style="padding:10px 14px">
+          <div class="row" style="justify-content:space-between">
+            <span class="ptitle">${iconSvg("mdi:lightbulb", "mdi:lightbulb")}<span>Kart Stüdyosu (Evim Panosu İçin)</span></span>
+            <div class="seg" style="width:auto">
+              <button type="button" data-sm="clock" class="${isClock ? "on" : ""}">Saat &amp; Hava Durumu</button>
+              <button type="button" data-sm="light" class="${!isClock ? "on" : ""}">Işık Karosu &amp; Pencere</button>
             </div>
-            <div class="pvbox" id="cw-stage"></div>
-            <div class="code" id="cw-yaml">${esc(this._cwYaml())}</div>
-          </div>
-
-          <!-- RIGHT: Clean Inspector Controls -->
-          <div class="panel">
-            <div class="phd">
-              <span class="ptitle">Kart Ayarları</span>
-              <span class="mu">Evim panosuna kopyala</span>
-            </div>
-
-            <div class="sec-lbl" style="margin-top:0">Bileşenler (Ekle / Çıkar)</div>
-            <div class="row" style="gap:14px;margin-bottom:12px">
-              ${this._tgHtml("cw-clock", "Saat", c.show_clock)}
-              ${this._tgHtml("cw-date", "Tarih", c.show_date)}
-              ${this._tgHtml("cw-weather", "Hava Durumu", c.show_weather)}
-              ${this._tgHtml("cw-trans", "Şeffaf Zemin", c.transparent)}
-            </div>
-
-            <label class="fld" style="margin-bottom:12px">
-              <span>Hava Durumu Varlığı</span>
-              <select class="inp" id="cw-ent">
-                <option value="">Seçilmedi</option>
-                ${weathers.map((w) => `<option value="${esc(w.entity_id)}" ${c.entity === w.entity_id ? "selected" : ""}>${esc(w.attributes.friendly_name || w.entity_id)} (${esc(w.entity_id)})</option>`).join("")}
-              </select>
-            </label>
-
-            <label class="fld" style="margin-bottom:12px">
-              <span>Yerleşim Düzeni</span>
-              <div class="seg">
-                <button type="button" data-lay="stacked" class="${c.layout === "stacked" ? "on" : ""}">Alt Alta</button>
-                <button type="button" data-lay="horizontal" class="${c.layout === "horizontal" ? "on" : ""}">Yan Yana</button>
-                <button type="button" data-lay="inline" class="${c.layout === "inline" ? "on" : ""}">Tek Satır</button>
-              </div>
-            </label>
-
-            <label class="fld" style="margin-bottom:14px">
-              <span>Hizalama</span>
-              <div class="seg">
-                <button type="button" data-al="left" class="${c.align === "left" ? "on" : ""}">Sol</button>
-                <button type="button" data-al="center" class="${c.align === "center" ? "on" : ""}">Orta</button>
-                <button type="button" data-al="right" class="${c.align === "right" ? "on" : ""}">Sağ</button>
-              </div>
-            </label>
-
-            <div class="sec-lbl">Boyutlar</div>
-            <label class="fld" style="margin-bottom:10px">
-              <span>Saat Boyutu: <strong style="color:var(--tx)">${c.clock_size} px</strong></span>
-              <input id="cw-cs" type="range" min="24" max="88" value="${c.clock_size}" />
-            </label>
-            <label class="fld" style="margin-bottom:10px">
-              <span>Tarih / Hava Yazı Boyutu: <strong style="color:var(--tx)">${c.info_size} px</strong></span>
-              <input id="cw-is" type="range" min="11" max="32" value="${c.info_size}" />
-            </label>
-            <label class="fld">
-              <span>Hava İkon Boyutu: <strong style="color:var(--tx)">${c.icon_size} px</strong></span>
-              <input id="cw-ics" type="range" min="16" max="52" value="${c.icon_size}" />
-            </label>
           </div>
         </div>
 
-        <div class="panel" style="margin-top:12px">
+        ${
+          isClock
+            ? `
+              <div class="studio">
+                <div class="panel">
+                  <div class="phd">
+                    <span class="ptitle">${iconSvg("mdi:weather-partly-cloudy", "mdi:weather-partly-cloudy")}<span>Canlı Önizleme · Saat &amp; Hava Durumu</span></span>
+                    <button class="btn pri sm" id="copy-yaml">YAML Kopyala</button>
+                  </div>
+                  <div class="pvbox" id="cw-stage"></div>
+                  <div class="code" id="cw-yaml">${esc(this._cwYaml())}</div>
+                </div>
+
+                <div class="panel">
+                  <div class="phd">
+                    <span class="ptitle">Kart Ayarları</span>
+                    <span class="mu">Evim panosuna kopyala</span>
+                  </div>
+
+                  <div class="sec-lbl" style="margin-top:0">Bileşenler (Ekle / Çıkar)</div>
+                  <div class="row" style="gap:14px;margin-bottom:12px">
+                    ${this._tgHtml("cw-clock", "Saat", c.show_clock)}
+                    ${this._tgHtml("cw-date", "Tarih", c.show_date)}
+                    ${this._tgHtml("cw-weather", "Hava Durumu", c.show_weather)}
+                    ${this._tgHtml("cw-trans", "Şeffaf Zemin", c.transparent)}
+                  </div>
+
+                  <label class="fld" style="margin-bottom:12px">
+                    <span>Hava Durumu Varlığı</span>
+                    <select class="inp" id="cw-ent">
+                      <option value="">Seçilmedi</option>
+                      ${weathers.map((w) => `<option value="${esc(w.entity_id)}" ${c.entity === w.entity_id ? "selected" : ""}>${esc(w.attributes.friendly_name || w.entity_id)} (${esc(w.entity_id)})</option>`).join("")}
+                    </select>
+                  </label>
+
+                  <label class="fld" style="margin-bottom:12px">
+                    <span>Yerleşim Düzeni</span>
+                    <div class="seg">
+                      <button type="button" data-lay="stacked" class="${c.layout === "stacked" ? "on" : ""}">Alt Alta</button>
+                      <button type="button" data-lay="horizontal" class="${c.layout === "horizontal" ? "on" : ""}">Yan Yana</button>
+                      <button type="button" data-lay="inline" class="${c.layout === "inline" ? "on" : ""}">Tek Satır</button>
+                    </div>
+                  </label>
+
+                  <label class="fld" style="margin-bottom:14px">
+                    <span>Hizalama</span>
+                    <div class="seg">
+                      <button type="button" data-al="left" class="${c.align === "left" ? "on" : ""}">Sol</button>
+                      <button type="button" data-al="center" class="${c.align === "center" ? "on" : ""}">Orta</button>
+                      <button type="button" data-al="right" class="${c.align === "right" ? "on" : ""}">Sağ</button>
+                    </div>
+                  </label>
+
+                  <div class="sec-lbl">Boyutlar</div>
+                  <label class="fld" style="margin-bottom:10px">
+                    <span>Saat Boyutu: <strong style="color:var(--tx)">${c.clock_size} px</strong></span>
+                    <input id="cw-cs" type="range" min="24" max="88" value="${c.clock_size}" />
+                  </label>
+                  <label class="fld" style="margin-bottom:10px">
+                    <span>Tarih / Hava Yazı Boyutu: <strong style="color:var(--tx)">${c.info_size} px</strong></span>
+                    <input id="cw-is" type="range" min="11" max="32" value="${c.info_size}" />
+                  </label>
+                  <label class="fld">
+                    <span>Hava İkon Boyutu: <strong style="color:var(--tx)">${c.icon_size} px</strong></span>
+                    <input id="cw-ics" type="range" min="16" max="52" value="${c.icon_size}" />
+                  </label>
+                </div>
+              </div>
+            `
+            : `
+              <div class="studio">
+                <div class="panel">
+                  <div class="phd">
+                    <span class="ptitle">${iconSvg("mdi:lightbulb", "mdi:lightbulb")}<span>Canlı Önizleme · Işık Karosu (Basılı Tut = Pencere)</span></span>
+                    <div class="row">
+                      <button class="btn sm" id="lt-test-pop">Pencereyi Aç</button>
+                      <button class="btn pri sm" id="copy-lt-yaml">YAML Kopyala</button>
+                    </div>
+                  </div>
+                  <div class="pvbox" id="lt-stage"></div>
+                  <div class="code" id="lt-yaml">${esc(this._ltYaml())}</div>
+                </div>
+
+                <div class="panel">
+                  <div class="phd"><span class="ptitle">Işık Karosu Ayarları</span></div>
+                  <label class="fld" style="margin-bottom:10px">
+                    <span>Işık Varlığı</span>
+                    <select class="inp" id="lt-ent">
+                      ${lights.map((x) => `<option value="${esc(x.entity_id)}" ${l.entity === x.entity_id ? "selected" : ""}>${esc(x.attributes.friendly_name || x.entity_id)} (${esc(x.entity_id)})</option>`).join("")}
+                    </select>
+                  </label>
+                  <div class="g2" style="margin-bottom:10px">
+                    <label class="fld"><span>Ad (opsiyonel)</span><input class="inp" id="lt-name" type="text" value="${esc(l.name)}" placeholder="Otomatik" /></label>
+                    <label class="fld"><span>İkon</span><input class="inp" id="lt-icon" type="text" value="${esc(l.icon)}" placeholder="faewox:ceiling-light" /></label>
+                  </div>
+                  <label class="fld" style="margin-bottom:10px">
+                    <span>Tek Tıklama</span>
+                    <div class="seg">
+                      <button type="button" data-ltap="toggle" class="${l.tap_action === "toggle" ? "on" : ""}">Aç / Kapat</button>
+                      <button type="button" data-ltap="popup" class="${l.tap_action === "popup" ? "on" : ""}">Işık Penceresi</button>
+                    </div>
+                  </label>
+                  <label class="fld" style="margin-bottom:10px">
+                    <span>Basılı Tutma</span>
+                    <div class="seg">
+                      <button type="button" data-lhold="popup" class="${l.hold_action === "popup" ? "on" : ""}">Işık Penceresi</button>
+                      <button type="button" data-lhold="toggle" class="${l.hold_action === "toggle" ? "on" : ""}">Aç / Kapat</button>
+                    </div>
+                  </label>
+                  <label class="fld" style="margin-bottom:10px">
+                    <span>WLED Preset Seçici (opsiyonel)</span>
+                    <select class="inp" id="lt-pre">
+                      <option value="">Yok</option>
+                      ${selects.map((x) => `<option value="${esc(x.entity_id)}" ${l.preset_entity === x.entity_id ? "selected" : ""}>${esc(x.attributes.friendly_name || x.entity_id)}</option>`).join("")}
+                    </select>
+                  </label>
+                  <div class="sec-lbl">Segment Işıkları (TV Ünitesi vb. için opsiyonel)</div>
+                  ${this._chipPickerHtml("lt_segs", lights.map((x) => ({ id: x.entity_id, label: x.attributes.friendly_name || x.entity_id })), l.segments, "Segment ara...")}
+                </div>
+              </div>
+            `
+        }
+
+        <div class="panel">
           <div class="phd">
-            <span class="ptitle">${iconSvg("mdi:sparkles", "mdi:star-four-points")}<span>Renkli İkon Tarayıcı (<code>faewox:</code> · 1.751 ikon)</span></span>
+            <span class="ptitle">${iconSvg("mdi:lightbulb", "mdi:lightbulb")}<span>Renkli İkon Tarayıcı (<code>faewox:</code> · 1.751 ikon)</span></span>
             <span class="mu">Tıkla &amp; kopyala · Bubble Card dahil tüm kartlarda çalışır</span>
           </div>
           <input type="text" class="inp" id="ic-search" placeholder="İkon ara (ör. washing, weather, lamp, desk, tv, battery, sofa...)" value="${esc(this._iconQuery)}" />
@@ -645,37 +788,66 @@
         </div>
       `;
 
-      const mountPreview = () => {
-        const stage = el.querySelector("#cw-stage");
-        stage.innerHTML = "";
-        if (customElements.get("faewox-clock-weather-card")) {
-          const card = document.createElement("faewox-clock-weather-card");
-          card.setConfig(Object.assign({}, this._cw));
-          card.hass = this._hass;
-          stage.appendChild(card);
-        }
-        el.querySelector("#cw-yaml").textContent = this._cwYaml();
-      };
-      mountPreview();
+      el.querySelectorAll("[data-sm]").forEach((b) => {
+        b.onclick = () => { this._studioMode = b.dataset.sm; this._render(); };
+      });
 
-      el.querySelector("#copy-yaml").onclick = async () => {
-        const ok = await copyText(this._cwYaml());
-        this._toast(ok ? "YAML kopyalandı" : "Kopyalama başarısız");
-      };
-      el.querySelector("#cw-clock").onchange = (e) => { c.show_clock = e.target.checked; mountPreview(); };
-      el.querySelector("#cw-date").onchange = (e) => { c.show_date = e.target.checked; mountPreview(); };
-      el.querySelector("#cw-weather").onchange = (e) => { c.show_weather = e.target.checked; mountPreview(); };
-      el.querySelector("#cw-trans").onchange = (e) => { c.transparent = e.target.checked; mountPreview(); };
-      el.querySelector("#cw-ent").onchange = (e) => { c.entity = e.target.value; mountPreview(); };
-      el.querySelector("#cw-cs").oninput = (e) => { c.clock_size = Number(e.target.value); this._render(); };
-      el.querySelector("#cw-is").oninput = (e) => { c.info_size = Number(e.target.value); this._render(); };
-      el.querySelector("#cw-ics").oninput = (e) => { c.icon_size = Number(e.target.value); this._render(); };
-      el.querySelectorAll("[data-lay]").forEach((b) => {
-        b.onclick = () => { c.layout = b.dataset.lay; this._render(); };
-      });
-      el.querySelectorAll("[data-al]").forEach((b) => {
-        b.onclick = () => { c.align = b.dataset.al; this._render(); };
-      });
+      if (isClock) {
+        const mountPreview = () => {
+          const stage = el.querySelector("#cw-stage");
+          stage.innerHTML = "";
+          if (customElements.get("faewox-clock-weather-card")) {
+            const card = document.createElement("faewox-clock-weather-card");
+            card.setConfig(Object.assign({}, this._cw));
+            card.hass = this._hass;
+            stage.appendChild(card);
+          }
+          el.querySelector("#cw-yaml").textContent = this._cwYaml();
+        };
+        mountPreview();
+        el.querySelector("#copy-yaml").onclick = async () => {
+          const ok = await copyText(this._cwYaml());
+          this._toast(ok ? "YAML kopyalandı" : "Kopyalama başarısız");
+        };
+        el.querySelector("#cw-clock").onchange = (e) => { c.show_clock = e.target.checked; mountPreview(); };
+        el.querySelector("#cw-date").onchange = (e) => { c.show_date = e.target.checked; mountPreview(); };
+        el.querySelector("#cw-weather").onchange = (e) => { c.show_weather = e.target.checked; mountPreview(); };
+        el.querySelector("#cw-trans").onchange = (e) => { c.transparent = e.target.checked; mountPreview(); };
+        el.querySelector("#cw-ent").onchange = (e) => { c.entity = e.target.value; mountPreview(); };
+        el.querySelector("#cw-cs").oninput = (e) => { c.clock_size = Number(e.target.value); this._render(); };
+        el.querySelector("#cw-is").oninput = (e) => { c.info_size = Number(e.target.value); this._render(); };
+        el.querySelector("#cw-ics").oninput = (e) => { c.icon_size = Number(e.target.value); this._render(); };
+        el.querySelectorAll("[data-lay]").forEach((b) => { b.onclick = () => { c.layout = b.dataset.lay; this._render(); }; });
+        el.querySelectorAll("[data-al]").forEach((b) => { b.onclick = () => { c.align = b.dataset.al; this._render(); }; });
+      } else {
+        const mountLt = () => {
+          const stage = el.querySelector("#lt-stage");
+          stage.innerHTML = "";
+          if (customElements.get("faewox-light-tile-card")) {
+            const tile = document.createElement("faewox-light-tile-card");
+            tile.style.maxWidth = "155px";
+            tile.setConfig(Object.assign({}, this._lt));
+            tile.hass = this._hass;
+            stage.appendChild(tile);
+          }
+          el.querySelector("#lt-yaml").textContent = this._ltYaml();
+        };
+        mountLt();
+        el.querySelector("#copy-lt-yaml").onclick = async () => {
+          const ok = await copyText(this._ltYaml());
+          this._toast(ok ? "YAML kopyalandı" : "Kopyalama başarısız");
+        };
+        el.querySelector("#lt-test-pop").onclick = () => {
+          if (window.__FAEWOX_OPEN_LIGHT_POPUP) window.__FAEWOX_OPEN_LIGHT_POPUP(this._hass, this._lt);
+        };
+        el.querySelector("#lt-ent").onchange = (e) => { l.entity = e.target.value; mountLt(); };
+        el.querySelector("#lt-name").oninput = (e) => { l.name = e.target.value; mountLt(); };
+        el.querySelector("#lt-icon").oninput = (e) => { l.icon = e.target.value; mountLt(); };
+        el.querySelector("#lt-pre").onchange = (e) => { l.preset_entity = e.target.value; mountLt(); };
+        el.querySelectorAll("[data-ltap]").forEach((b) => { b.onclick = () => { l.tap_action = b.dataset.ltap; this._render(); }; });
+        el.querySelectorAll("[data-lhold]").forEach((b) => { b.onclick = () => { l.hold_action = b.dataset.lhold; this._render(); }; });
+        this._bindChipPicker(el, "lt_segs", () => l.segments, (v) => { l.segments = v; });
+      }
 
       const renderIcons = () => {
         const grid = el.querySelector("#ic-grid");
@@ -844,7 +1016,7 @@
               <span class="ptitle">Faturalar (${(en.invoices || []).length})</span>
               ${snap.avg_invoice_unit_price ? `<span class="pill grn">Ort: ${snap.avg_invoice_unit_price} ${esc(cur)}/kWh</span>` : ""}
             </div>
-            <div class="g3" style="margin-bottom:10px">
+            <div class="g3-fixed" style="margin-bottom:10px">
               <label class="fld"><span>Dönem</span><input class="inp" id="inv-per" type="text" placeholder="2026-12" /></label>
               <label class="fld"><span>kWh</span><input class="inp" id="inv-kwh" type="number" placeholder="240" /></label>
               <label class="fld"><span>Tutar (${esc(cur)})</span><input class="inp" id="inv-amt" type="number" step="0.01" placeholder="850" /></label>
@@ -1101,7 +1273,7 @@
       const b = cfg.battery;
       const personItems = this._entities(["person"]).map((x) => ({ id: x.entity_id, label: x.attributes.friendly_name || x.entity_id, dot: x.state === "home" ? "#2DD4A7" : "#EE6A5F" }));
       const notifyItems = (this._data.notify_services || []).map((n) => ({ id: n, label: n.replace(/^notify\./, "") }));
-      const devItems = this._entities(["light", "switch", "media_player", "climate"]).map((x) => ({ id: x.entity_id, label: x.attributes.friendly_name || x.entity_id, dot: x.state === "on" || x.state === "heat" ? "#22E6F5" : "#475569" }));
+      const devItems = this._entities(["light", "switch", "media_player", "climate"], true).map((x) => ({ id: x.entity_id, label: x.attributes.friendly_name || x.entity_id, dot: x.state === "on" || x.state === "heat" ? "#22E6F5" : "#475569" }));
       const doorItems = this._entities(["binary_sensor"]).filter((x) => x.attributes.device_class === "door" || x.entity_id.includes("contact") || x.entity_id.includes("kapi")).map((x) => ({ id: x.entity_id, label: x.attributes.friendly_name || x.entity_id, dot: x.state === "on" ? "#EE6A5F" : "#2DD4A7" }));
       const bats = this._data.batteries || [];
 
@@ -1170,7 +1342,7 @@
     // =========================================================================
     _renderScenes(el, cfg) {
       const rooms = cfg.rooms || [];
-      const lightItems = this._entities(["light", "select", "switch", "cover"]).map((x) => {
+      const lightItems = this._entities(["light", "select", "switch", "cover"], true).map((x) => {
         const rgb = x.attributes.rgb_color;
         const dot = x.state === "on" ? (rgb ? `rgb(${rgb[0]},${rgb[1]},${rgb[2]})` : "#22E6F5") : "#475569";
         return { id: x.entity_id, label: x.attributes.friendly_name || x.entity_id, dot };

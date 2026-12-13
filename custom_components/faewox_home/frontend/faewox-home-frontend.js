@@ -543,4 +543,376 @@
       preview: true,
     });
   }
+
+  // =========================================================================
+  // Lemur-Style Light Popup Modal (`window.__FAEWOX_OPEN_LIGHT_POPUP`)
+  // =========================================================================
+  const KELVIN_PRESETS = [
+    { k: 2200, label: "2200K", bg: "#FF9E44" },
+    { k: 2700, label: "2700K", bg: "#FFB86C" },
+    { k: 3500, label: "3500K", bg: "#FFD6A5" },
+    { k: 4500, label: "4500K", bg: "#FFF1E0" },
+    { k: 6000, label: "6000K", bg: "#E6F2FF" },
+  ];
+
+  const COLOR_PRESETS = [
+    [255, 72, 72],
+    [255, 138, 43],
+    [255, 208, 48],
+    [74, 222, 128],
+    [34, 230, 245],
+    [59, 130, 246],
+    [139, 92, 246],
+    [217, 70, 239],
+    [255, 92, 168],
+    [255, 255, 255],
+  ];
+
+  function rgbToHex(rgb) {
+    if (!Array.isArray(rgb) || rgb.length < 3) return "#22e6f5";
+    return (
+      "#" +
+      rgb
+        .slice(0, 3)
+        .map((n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0"))
+        .join("")
+    );
+  }
+
+  function hexToRgb(hex) {
+    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || "");
+    return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [255, 255, 255];
+  }
+
+  function openLightPopup(hass, cfg) {
+    if (!hass || !cfg || !cfg.entity) return;
+    const old = document.getElementById("faewox-light-modal-host");
+    if (old) old.remove();
+
+    const host = document.createElement("div");
+    host.id = "faewox-light-modal-host";
+    const shadow = host.attachShadow({ mode: "open" });
+    document.body.appendChild(host);
+
+    let activeTab = "color";
+    let targetId = cfg.entity;
+    const segments = Array.isArray(cfg.segments) ? cfg.segments.filter(Boolean) : [];
+    const presetEntity = cfg.preset_entity || "";
+
+    const close = () => {
+      window.removeEventListener("keydown", onKey);
+      host.remove();
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("keydown", onKey);
+
+    const callLight = (svc, data) => {
+      hass.callService("light", svc, Object.assign({ entity_id: targetId }, data || {}));
+      setTimeout(render, 220);
+    };
+
+    const render = () => {
+      const st = hass.states[targetId] || hass.states[cfg.entity];
+      if (!st) return close();
+      const on = st.state === "on";
+      const attrs = st.attributes || {};
+      const briPct = on && attrs.brightness != null ? Math.round((attrs.brightness / 255) * 100) : 0;
+      const rgb = Array.isArray(attrs.rgb_color) ? attrs.rgb_color : [34, 230, 245];
+      const hex = rgbToHex(rgb);
+      const effects = Array.isArray(attrs.effect_list) ? attrs.effect_list : [];
+      const presetSt = presetEntity ? hass.states[presetEntity] : null;
+      const presets = presetSt && Array.isArray(presetSt.attributes?.options) ? presetSt.attributes.options : [];
+      const hasEffects = effects.length > 0 || presets.length > 0;
+      const hasSegments = segments.length > 0;
+      const title = cfg.name || attrs.friendly_name || cfg.entity;
+
+      shadow.innerHTML = `
+        <style>
+          .ov {
+            position: fixed; inset: 0; background: rgba(0,0,0,.68); backdrop-filter: blur(8px);
+            display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 9999;
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+            color: #ECEDEE;
+          }
+          .box {
+            width: min(440px, 100%); background: #131417; border: 1px solid rgba(255,255,255,.12);
+            border-radius: 22px; padding: 20px; box-shadow: 0 24px 64px rgba(0,0,0,.7);
+          }
+          .hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
+          .hd h2 { margin: 0; font-size: 17px; font-weight: 700; }
+          .sub { font-size: 12px; color: #8B919A; }
+          .xbtn {
+            width: 34px; height: 34px; border-radius: 10px; border: 1px solid rgba(255,255,255,.1);
+            background: #1F2125; color: #ECEDEE; cursor: pointer; font-size: 15px;
+          }
+          .bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+          .pwr {
+            width: 48px; height: 48px; border-radius: 14px; border: 1px solid rgba(255,255,255,.12);
+            background: ${on ? "rgba(34,230,245,.18)" : "#1F2125"}; color: ${on ? "#22E6F5" : "#8B919A"};
+            cursor: pointer; font-size: 20px; flex: none; display: grid; place-items: center;
+          }
+          .slider-wrap { flex: 1; display: grid; gap: 6px; }
+          .slider-lbl { display: flex; justify-content: space-between; font-size: 12px; color: #B3B7BE; }
+          input[type="range"] { width: 100%; height: 10px; accent-color: ${hex}; cursor: pointer; }
+          .tabs { display: flex; gap: 4px; background: #18191D; padding: 4px; border-radius: 12px; margin-bottom: 14px; border: 1px solid rgba(255,255,255,.07); }
+          .tabs button {
+            flex: 1; height: 32px; border: none; border-radius: 8px; background: none;
+            color: #9AA0A6; font-size: 13px; font-weight: 600; cursor: pointer;
+          }
+          .tabs button.on { background: #272A2F; color: #22E6F5; }
+          .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #7C818A; font-weight: 700; margin: 10px 0 8px; }
+          .krow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+          .kbtn {
+            height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,.1); cursor: pointer;
+            font-size: 11px; font-weight: 700; color: #161616;
+          }
+          .crow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 10px; }
+          .cbtn { height: 36px; border-radius: 10px; border: 2px solid rgba(255,255,255,.15); cursor: pointer; }
+          .cpick { width: 100%; height: 40px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; cursor: pointer; padding: 3px; }
+          .list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; max-height: 220px; overflow-y: auto; }
+          .lbtn {
+            padding: 9px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.08);
+            background: #18191D; color: #D8DCE2; font-size: 12.5px; cursor: pointer; text-align: left;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+          }
+          .lbtn.on { background: rgba(34,230,245,.15); border-color: rgba(34,230,245,.55); color: #22E6F5; font-weight: 700; }
+        </style>
+        <div class="ov" id="ov">
+          <div class="box">
+            <div class="hd">
+              <div>
+                <h2>${title}</h2>
+                <div class="sub">${on ? `Açık · %${briPct}` : "Kapalı"}${targetId !== cfg.entity ? ` · ${hass.states[targetId]?.attributes?.friendly_name || targetId}` : ""}</div>
+              </div>
+              <button class="xbtn" id="xbtn">✕</button>
+            </div>
+
+            <div class="bar-row">
+              <button class="pwr" id="pwr" title="Aç / Kapat">⏻</button>
+              <div class="slider-wrap">
+                <div class="slider-lbl"><span>Parlaklık</span><strong>%${briPct}</strong></div>
+                <input id="bri" type="range" min="1" max="100" value="${Math.max(1, briPct)}" />
+              </div>
+            </div>
+
+            ${
+              hasEffects || hasSegments
+                ? `<div class="tabs">
+                    <button data-t="color" class="${activeTab === "color" ? "on" : ""}">Renk &amp; Beyaz</button>
+                    ${hasEffects ? `<button data-t="effect" class="${activeTab === "effect" ? "on" : ""}">Efektler</button>` : ""}
+                    ${hasSegments ? `<button data-t="segment" class="${activeTab === "segment" ? "on" : ""}">Segmentler</button>` : ""}
+                  </div>`
+                : ""
+            }
+
+            ${
+              activeTab === "color"
+                ? `
+                  <div class="lbl">Beyaz Tonlar</div>
+                  <div class="krow">
+                    ${KELVIN_PRESETS.map((k) => `<button class="kbtn" data-k="${k.k}" style="background:${k.bg}">${k.label}</button>`).join("")}
+                  </div>
+                  <div class="lbl">Hazır Renkler</div>
+                  <div class="crow">
+                    ${COLOR_PRESETS.map((c) => `<button class="cbtn" data-rgb="${c.join(",")}" style="background:rgb(${c.join(",")})"></button>`).join("")}
+                  </div>
+                  <div class="lbl">Özel Renk Seç</div>
+                  <input class="cpick" id="cpick" type="color" value="${hex}" />
+                `
+                : activeTab === "effect"
+                ? `
+                  ${
+                    presets.length
+                      ? `<div class="lbl">Presetler</div>
+                         <div class="list" style="margin-bottom:10px">
+                           ${presets.map((p) => `<button class="lbtn ${presetSt.state === p ? "on" : ""}" data-pre="${p}">${p}</button>`).join("")}
+                         </div>`
+                      : ""
+                  }
+                  ${
+                    effects.length
+                      ? `<div class="lbl">Işık Efektleri</div>
+                         <div class="list">
+                           ${effects.map((fx) => `<button class="lbtn ${attrs.effect === fx ? "on" : ""}" data-fx="${fx}">${fx}</button>`).join("")}
+                         </div>`
+                      : ""
+                  }
+                `
+                : `
+                  <div class="lbl">Segment Seç (Renk/Parlaklık Seçili Segmente Uygulanır)</div>
+                  <div class="list">
+                    <button class="lbtn ${targetId === cfg.entity ? "on" : ""}" data-seg="${cfg.entity}">Tümü (Ana Işık)</button>
+                    ${segments
+                      .map((sid) => {
+                        const s = hass.states[sid];
+                        const nm = s?.attributes?.friendly_name || sid;
+                        return `<button class="lbtn ${targetId === sid ? "on" : ""}" data-seg="${sid}">${nm}</button>`;
+                      })
+                      .join("")}
+                  </div>
+                `
+            }
+          </div>
+        </div>
+      `;
+
+      shadow.getElementById("ov").onclick = (e) => { if (e.target.id === "ov") close(); };
+      shadow.getElementById("xbtn").onclick = close;
+      shadow.getElementById("pwr").onclick = () => callLight("toggle");
+      shadow.getElementById("bri").onchange = (e) => callLight("turn_on", { brightness_pct: Number(e.target.value) });
+      shadow.querySelectorAll("[data-t]").forEach((b) => { b.onclick = () => { activeTab = b.dataset.t; render(); }; });
+      shadow.querySelectorAll("[data-k]").forEach((b) => { b.onclick = () => callLight("turn_on", { color_temp_kelvin: Number(b.dataset.k) }); });
+      shadow.querySelectorAll("[data-rgb]").forEach((b) => { b.onclick = () => callLight("turn_on", { rgb_color: b.dataset.rgb.split(",").map(Number) }); });
+      const cpick = shadow.getElementById("cpick");
+      if (cpick) cpick.onchange = (e) => callLight("turn_on", { rgb_color: hexToRgb(e.target.value) });
+      shadow.querySelectorAll("[data-fx]").forEach((b) => { b.onclick = () => callLight("turn_on", { effect: b.dataset.fx }); });
+      shadow.querySelectorAll("[data-pre]").forEach((b) => {
+        b.onclick = () => {
+          hass.callService("select", "select_option", { entity_id: presetEntity, option: b.dataset.pre });
+          setTimeout(render, 220);
+        };
+      });
+      shadow.querySelectorAll("[data-seg]").forEach((b) => { b.onclick = () => { targetId = b.dataset.seg; activeTab = "color"; render(); }; });
+    };
+
+    render();
+  }
+
+  window.__FAEWOX_OPEN_LIGHT_POPUP = openLightPopup;
+
+  // =========================================================================
+  // Lemur-Style Light Tile Card (`custom:faewox-light-tile-card`)
+  // =========================================================================
+  class FaewoxLightTileCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._hass = null;
+      this._holdT = null;
+      this._held = false;
+      this._onIcons = () => this._render();
+    }
+
+    static getStubConfig(hass) {
+      const light = hass ? Object.keys(hass.states).find((e) => e.startsWith("light.")) || "" : "";
+      return {
+        entity: light,
+        name: "",
+        icon: "faewox:ceiling-light",
+        tap_action: "toggle", // toggle | popup | more-info
+        hold_action: "popup", // popup | toggle | more-info
+        preset_entity: "",
+        segments: [],
+      };
+    }
+
+    setConfig(config) {
+      this._config = Object.assign(
+        { entity: "", name: "", icon: "faewox:lightbulb", tap_action: "toggle", hold_action: "popup", preset_entity: "", segments: [] },
+        config || {}
+      );
+      this._render();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      this._render();
+    }
+
+    connectedCallback() {
+      STORE.listeners.add(this._onIcons);
+      loadIcons();
+      this._render();
+    }
+
+    disconnectedCallback() {
+      STORE.listeners.delete(this._onIcons);
+    }
+
+    getCardSize() {
+      return 2;
+    }
+
+    _runAction(act) {
+      const cfg = this._config;
+      if (!this._hass || !cfg.entity) return;
+      if (act === "popup") {
+        openLightPopup(this._hass, cfg);
+      } else if (act === "more-info") {
+        this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: cfg.entity } }));
+      } else {
+        const domain = cfg.entity.split(".")[0];
+        this._hass.callService(domain === "light" ? "light" : "homeassistant", "toggle", { entity_id: cfg.entity });
+      }
+    }
+
+    _render() {
+      const cfg = this._config || {};
+      const st = this._hass && cfg.entity ? this._hass.states[cfg.entity] : null;
+      const on = Boolean(st && st.state === "on");
+      const attrs = (st && st.attributes) || {};
+      const name = cfg.name || attrs.friendly_name || cfg.entity || "Işık";
+      const briPct = on && attrs.brightness != null ? Math.round((attrs.brightness / 255) * 100) : null;
+      const rgb = on && Array.isArray(attrs.rgb_color) ? attrs.rgb_color : [34, 230, 245];
+      const glow = on ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.45)` : "rgba(255,255,255,0.07)";
+      const bgGlow = on ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.11)` : "#18191D";
+      const svg = resolveSvg(cfg.icon || "faewox:lightbulb");
+
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host { display: block; }
+          .tile {
+            user-select: none; -webkit-user-select: none; cursor: pointer;
+            background: ${bgGlow}; border: 1.5px solid ${glow}; border-radius: 18px;
+            padding: 16px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 8px; text-align: center; min-height: 112px; transition: transform .12s, border-color .2s, background .2s;
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+          }
+          .tile:active { transform: scale(.96); }
+          .ic {
+            width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;
+            filter: ${on ? "none" : "grayscale(1) opacity(0.55)"}; transition: filter .2s;
+          }
+          .ic svg { width: 100%; height: 100%; display: block; }
+          .nm { font-size: 13.5px; font-weight: 600; color: ${on ? "#ECEDEE" : "#9AA0A6"}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+          .st { font-size: 11.5px; color: ${on ? "rgba(255,255,255,.78)" : "#686E78"}; }
+        </style>
+        <div class="tile" id="tile">
+          <div class="ic">${svg || `<ha-icon icon="${cfg.icon || "mdi:lightbulb"}" style="--mdc-icon-size:34px"></ha-icon>`}</div>
+          <div class="nm">${name}</div>
+          <div class="st">${on ? (briPct != null ? `%${briPct}` : "Açık") : "Kapalı"}</div>
+        </div>
+      `;
+
+      const tile = this.shadowRoot.getElementById("tile");
+      tile.onpointerdown = () => {
+        this._held = false;
+        clearTimeout(this._holdT);
+        this._holdT = setTimeout(() => {
+          this._held = true;
+          this._runAction(cfg.hold_action || "popup");
+        }, 420);
+      };
+      tile.onpointerup = () => {
+        clearTimeout(this._holdT);
+        if (!this._held) this._runAction(cfg.tap_action || "toggle");
+      };
+      tile.onpointercancel = tile.onpointerleave = () => clearTimeout(this._holdT);
+    }
+  }
+
+  if (!customElements.get("faewox-light-tile-card")) {
+    customElements.define("faewox-light-tile-card", FaewoxLightTileCard);
+  }
+  if (!window.customCards.some((c) => c.type === "faewox-light-tile-card")) {
+    window.customCards.push({
+      type: "faewox-light-tile-card",
+      name: "Faewox Işık Karosu",
+      description: "Lemur tarzı renkli ışık karosu: tek tıkla aç/kapat veya basılı tutunca Renk/Beyaz/Efekt/Segment penceresi",
+      preview: true,
+    });
+  }
 })();
