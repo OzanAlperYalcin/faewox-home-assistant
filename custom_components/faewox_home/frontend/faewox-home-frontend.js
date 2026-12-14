@@ -1039,6 +1039,38 @@
         statusText = active ? (briPct != null ? `%${briPct}` : "Açık") : "Kapalı";
       }
 
+      const bMode = cfg.badge_mode || "auto";
+      const bCol = cfg.badge_color || "";
+      if (bMode === "none") {
+        badgeHtml = "";
+      } else if (bMode === "presence" || (bMode === "auto" && cfg.secondary_entity && !badgeHtml)) {
+        const secSt = cfg.secondary_entity && this._hass ? this._hass.states[cfg.secondary_entity] : null;
+        const secOn = secSt ? secSt.state === "on" || secSt.state === "home" || secSt.state === "open" : false;
+        const secIc = cfg.secondary_icon || "mdi:motion-sensor";
+        const secOffIc = secIc.startsWith("mdi:") && !secIc.endsWith("-off") ? secIc + "-off" : secIc;
+        const sty = secOn && bCol ? `style="background:${bCol}33;color:${bCol}"` : "";
+        badgeHtml = `<span class="bdg-ic ${secOn ? "motion-on" : ""}" ${sty} title="${secOn ? "Aktif" : "Pasif"}"><ha-icon icon="${secOn ? secIc : secOffIc}" style="--mdc-icon-size:15px"></ha-icon></span>`;
+      } else if (bMode === "count" && Array.isArray(cfg.count_entities) && cfg.count_entities.length && this._hass) {
+        const total = cfg.count_entities.length;
+        const onCount = cfg.count_entities.filter((eid) => {
+          const s = this._hass.states[eid]?.state;
+          return s === "on" || s === "open" || s === "home";
+        }).length;
+        const sty = bCol ? `style="background:${bCol}33;color:${bCol}"` : "";
+        badgeHtml = `<span class="bdg ${onCount > 0 ? "done" : ""}" ${sty}>${onCount}/${total}</span>`;
+      } else if (bMode === "value") {
+        const vEid = cfg.badge_entity || cfg.entity;
+        const vSt = vEid && this._hass ? this._hass.states[vEid] : null;
+        if (vSt && vSt.state !== "unknown" && vSt.state !== "unavailable") {
+          const u = vSt.attributes?.unit_of_measurement ? ` ${vSt.attributes.unit_of_measurement}` : "";
+          const icHtml = cfg.badge_icon ? `<ha-icon icon="${cfg.badge_icon}" style="--mdc-icon-size:12px;margin-right:2px"></ha-icon>` : "";
+          const num = Number(vSt.state);
+          const isWarn = !Number.isNaN(num) && num > 0 && String(vEid).includes("pil");
+          const sty = bCol ? `style="background:${bCol}33;color:${bCol}"` : "";
+          badgeHtml = `<span class="bdg ${isWarn ? "warn" : ""}" ${sty}>${icHtml}${vSt.state}${u}</span>`;
+        }
+      }
+
       if (cfg.accent_color && active) {
         borderCol = cfg.accent_color + "99";
         bgCol = cfg.accent_color + "1c";
@@ -1237,9 +1269,26 @@
           </div>
 
           <div class="sec">
-            <div class="sttl">3. Ek Sensörler &amp; Presence Rozeti</div>
+            <div class="sttl">3. Sağ Üst Rozet &amp; Ek Sensörler (Global)</div>
             <div class="g2">
-              <label class="fld">Hareket / Presence Sensörü (Sağ Üst İkon)
+              <label class="fld">Sağ Üst Rozet Tipi
+                <select id="badge_mode">
+                  <option value="auto" ${(c.badge_mode || "auto") === "auto" ? "selected" : ""}>Otomatik (Kart tipine göre)</option>
+                  <option value="presence" ${c.badge_mode === "presence" ? "selected" : ""}>Hareket / Presence İkonu</option>
+                  <option value="count" ${c.badge_mode === "count" ? "selected" : ""}>Açık / Toplam Sayacı (Priz/Işık)</option>
+                  <option value="value" ${c.badge_mode === "value" ? "selected" : ""}>Özel Sensör Değeri / Pil Uyarısı</option>
+                  <option value="none" ${c.badge_mode === "none" ? "selected" : ""}>Gizle</option>
+                </select>
+              </label>
+              <label class="fld">Rozet Rengi (boş = otomatik)
+                <div class="col-row">
+                  <input id="badge_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.badge_color || "") ? c.badge_color : "#DE541E"}" />
+                  <input id="badge_color" type="text" value="${c.badge_color || ""}" placeholder="Otomatik" />
+                </div>
+              </label>
+            </div>
+            <div class="g2">
+              <label class="fld">Hareket / Presence Sensörü
                 <select id="secondary_entity">
                   <option value="">Yok</option>
                   ${allEnts.filter((e) => e.startsWith("binary_sensor.")).map((e) => `<option value="${e}" ${c.secondary_entity === e ? "selected" : ""}>${e}</option>`).join("")}
@@ -1249,6 +1298,34 @@
                 <input id="secondary_icon" type="text" value="${c.secondary_icon || "mdi:motion-sensor"}" placeholder="mdi:motion-sensor" />
               </label>
             </div>
+            <div class="g2">
+              <label class="fld">Rozet Değer Sensörü (Değer Modu)
+                <select id="badge_entity">
+                  <option value="">Ana Varlığı Kullan</option>
+                  ${allEnts.map((e) => `<option value="${e}" ${c.badge_entity === e ? "selected" : ""}>${e}</option>`).join("")}
+                </select>
+              </label>
+              <label class="fld">Rozet İkonu (Ör: mdi:alert)
+                <input id="badge_icon" type="text" value="${c.badge_icon || ""}" placeholder="Opsiyonel" />
+              </label>
+            </div>
+            <label class="fld">Sayaç Varlıkları (Prizler / Grup — ${Array.isArray(c.count_entities) ? c.count_entities.length : 0} seçili)
+              <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">
+                ${(Array.isArray(c.count_entities) ? c.count_entities : [])
+                  .map(
+                    (eid) =>
+                      `<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:8px;background:rgba(255,255,255,.07);font-size:11.5px;color:#ECEDEE">${eid}<button type="button" data-rm-cnt="${eid}" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:700;padding:0">×</button></span>`
+                  )
+                  .join("")}
+              </div>
+              <select id="add_count_entity">
+                <option value="">+ Sayaç Varlığı Ekle...</option>
+                ${allEnts
+                  .filter((e) => e.startsWith("switch.") || e.startsWith("light.") || e.startsWith("binary_sensor.") || e.startsWith("cover."))
+                  .map((e) => `<option value="${e}">${e}</option>`)
+                  .join("")}
+              </select>
+            </label>
             <div class="g2">
               <label class="fld">Güç Sensörü (Çamaşır / Bulaşık W)
                 <input id="power_entity" type="text" value="${c.power_entity || ""}" placeholder="sensor.sonoff_priz_camasir_makinesi_power" />
@@ -1260,13 +1337,27 @@
           </div>
         </div>
       `;
-      ["entity", "mode", "tap_action", "hold_action", "secondary_entity"].forEach((k) => {
+      ["entity", "mode", "tap_action", "hold_action", "badge_mode", "secondary_entity", "badge_entity"].forEach((k) => {
         this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
       });
-      ["name", "icon", "accent_color", "navigation_path", "secondary_icon", "power_entity", "cost_entity"].forEach((k) => {
+      ["name", "icon", "accent_color", "badge_color", "navigation_path", "secondary_icon", "badge_icon", "power_entity", "cost_entity"].forEach((k) => {
         this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
       });
       this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      this.shadowRoot.getElementById("badge_color_pick").onchange = (e) => this._emit({ badge_color: e.target.value });
+      this.shadowRoot.getElementById("add_count_entity").onchange = (e) => {
+        const val = e.target.value;
+        if (!val) return;
+        const cur = Array.isArray(this._config.count_entities) ? [...this._config.count_entities] : [];
+        if (!cur.includes(val)) cur.push(val);
+        this._emit({ count_entities: cur });
+      };
+      this.shadowRoot.querySelectorAll("[data-rm-cnt]").forEach((btn) => {
+        btn.onclick = () => {
+          const cur = Array.isArray(this._config.count_entities) ? this._config.count_entities.filter((x) => x !== btn.dataset.rmCnt) : [];
+          this._emit({ count_entities: cur });
+        };
+      });
     }
   }
 
@@ -1616,7 +1707,7 @@
 
     setConfig(config) {
       this._config = Object.assign(
-        { entity: "", name: "", invert_position: false, show_open_pct: true, show_closed_pct: true, show_last_changed: true },
+        { entity: "", name: "", invert_position: false, show_open_pct: true, show_closed_pct: true, show_last_changed: true, accent_color: "#E2E8F0" },
         config || {}
       );
       this._render();
@@ -1659,19 +1750,20 @@
         parts.push(relTimeTr(st.last_changed));
       }
       const stateTr = parts.join(" · ") || "—";
+      const col = cfg.accent_color || "#E2E8F0";
 
       this.shadowRoot.innerHTML = `
         <style>
           :host { display: block; }
           .card {
-            background: linear-gradient(155deg, rgba(214,214,177,0.08) 0%, #131417 55%);
-            border: 1px solid rgba(214,214,177,0.18);
+            background: linear-gradient(155deg, ${col}16 0%, #131417 55%);
+            border: 1px solid ${col}44;
             border-radius: 22px; padding: 15px 17px;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
             color: #ECEDEE; display: flex; align-items: center; gap: 15px;
           }
           .win {
-            width: 62px; height: 74px; border-radius: 12px; border: 2.5px solid #3F3F37;
+            width: 62px; height: 74px; border-radius: 12px; border: 2px solid ${col}55;
             background: linear-gradient(180deg, #1b365d 0%, #3d72a4 58%, #e2a76f 100%);
             position: relative; overflow: hidden; flex: none; cursor: pointer;
             box-shadow: inset 0 0 12px rgba(0,0,0,.35);
@@ -1683,13 +1775,13 @@
           .shade {
             position: absolute; top: 0; left: 0; right: 0; height: ${shadePct}%;
             background: repeating-linear-gradient(180deg, #27292f 0px, #27292f 6px, #1e2026 6px, #1e2026 8px);
-            border-bottom: 3px solid #D6D6B1; transition: height .35s ease;
+            border-bottom: 3px solid ${col}; transition: height .35s ease;
             box-shadow: 0 3px 10px rgba(0,0,0,.45);
           }
           .info { flex: 1; min-width: 0; }
           .hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
           .nm { font-size: 14px; font-weight: 700; }
-          .rev { font-size: 10px; padding: 2px 7px; border-radius: 99px; background: rgba(214,214,177,.12); color: #D6D6B1; font-weight: 600; }
+          .rev { font-size: 10px; padding: 2px 7px; border-radius: 99px; background: ${col}1f; color: ${col}; font-weight: 600; }
           .st { font-size: 12px; color: #9AA0A6; margin: 3px 0 11px; }
           .btns { display: grid; grid-template-columns: 1fr 42px 1fr; gap: 7px; }
           .btn {
@@ -1697,7 +1789,7 @@
             background: #1B1D22; color: #ECEDEE; font-size: 12.5px; font-weight: 600; cursor: pointer;
             display: inline-flex; align-items: center; justify-content: center; gap: 4px;
           }
-          .btn:hover { background: #272A2F; border-color: rgba(214,214,177,.35); }
+          .btn:hover { background: #272A2F; border-color: ${col}66; }
         </style>
         <div class="card">
           <div class="win" id="win" title="Perde detayları"><div class="shade"></div></div>
@@ -1742,9 +1834,11 @@
       const covers = this._hass ? Object.keys(this._hass.states).filter((e) => e.startsWith("cover.")).sort() : [];
       this.shadowRoot.innerHTML = `
         <style>
-          .w { display: grid; gap: 12px; padding: 8px 0; color: var(--primary-text-color, #fff); font-family: inherit; }
+          .w { display: grid; gap: 12px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); color: var(--primary-text-color, #fff); font-family: inherit; }
           label.f { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
-          select, input[type="text"] { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; color: #fff; font-size: 13px; }
+          select, input[type="text"] { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; color: #fff; font-size: 13px; width: 100%; box-sizing: border-box; }
+          .row { display: flex; align-items: center; gap: 8px; }
+          input[type="color"] { width: 42px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; padding: 3px; cursor: pointer; }
           .chk { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
         </style>
         <div class="w">
@@ -1755,6 +1849,12 @@
             </select>
           </label>
           <label class="f">Ad<input id="name" type="text" value="${c.name || ""}" placeholder="Stor Perde" /></label>
+          <label class="f">Çerçeve &amp; Vurgu Rengi
+            <div class="row">
+              <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#E2E8F0"}" />
+              <input id="accent_color" type="text" value="${c.accent_color || "#E2E8F0"}" placeholder="#E2E8F0" />
+            </div>
+          </label>
           <label class="chk"><input id="invert_position" type="checkbox" ${c.invert_position ? "checked" : ""} /> Yönü Ters Çevir (Reverse)</label>
           <label class="chk"><input id="show_open_pct" type="checkbox" ${c.show_open_pct !== false ? "checked" : ""} /> Açık yüzdesini göster (%20 Açık)</label>
           <label class="chk"><input id="show_closed_pct" type="checkbox" ${c.show_closed_pct !== false ? "checked" : ""} /> Kapalı yüzdesini göster (%80 Kapalı)</label>
@@ -1763,6 +1863,8 @@
       `;
       this.shadowRoot.getElementById("entity").onchange = (e) => this._emit({ entity: e.target.value });
       this.shadowRoot.getElementById("name").onchange = (e) => this._emit({ name: e.target.value });
+      this.shadowRoot.getElementById("accent_color").onchange = (e) => this._emit({ accent_color: e.target.value });
+      this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
       ["invert_position", "show_open_pct", "show_closed_pct", "show_last_changed"].forEach((k) => {
         this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.checked });
       });
@@ -2019,78 +2121,247 @@
   }
 
   // =========================================================================
-  // 6. Obsidian Select Box Card (`custom:faewox-select-card` — dynamic scene color!)
+  // 6. Obsidian Custom Select Box Card (`custom:faewox-select-card`)
+  //    Styled color-tinted dropdown + live room-light average color detection!
   // =========================================================================
+  const MOOD_PALETTE = ["#A855F7", "#14B8A6", "#F59E0B", "#EF4444", "#6366F1", "#10B981", "#38BDF8", "#EC4899", "#DE541E"];
+
   function sceneMoodColor(opt) {
     const s = String(opt || "").toLowerCase();
+    if (s.includes("routin") || s.includes("rutin") || s.includes("purp") || s.includes("mor") || s.includes("cyber")) return "#A855F7";
     if (s.includes("sinema") || s.includes("cinema") || s.includes("film")) return "#6366F1";
     if (s.includes("china") || s.includes("kırm") || s.includes("red") || s.includes("ateş")) return "#EF4444";
-    if (s.includes("purp") || s.includes("mor") || s.includes("cyber")) return "#A855F7";
-    if (s.includes("yemek") || s.includes("warm") || s.includes("sıcak")) return "#F59E0B";
-    if (s.includes("cancun") || s.includes("deniz") || s.includes("ocean") || s.includes("mavi")) return "#14B8A6";
-    if (s.includes("yeşil") || s.includes("doğa") || s.includes("forest")) return "#10B981";
-    if (s.includes("gece") || s.includes("night") || s.includes("uyku")) return "#38BDF8";
-    return "#DE541E";
+    if (s.includes("yemek") || s.includes("warm") || s.includes("sıcak") || s.includes("sun")) return "#F59E0B";
+    if (s.includes("cancun") || s.includes("deniz") || s.includes("ocean") || s.includes("mavi") || s.includes("aqua")) return "#14B8A6";
+    if (s.includes("yeşil") || s.includes("doğa") || s.includes("forest") || s.includes("green")) return "#10B981";
+    if (s.includes("gece") || s.includes("night") || s.includes("uyku") || s.includes("relax")) return "#38BDF8";
+    if (s.includes("beyaz") || s.includes("gündüz") || s.includes("day") || s.includes("work") || s.includes("çalış")) return "#E2E8F0";
+    if (s.includes("pembe") || s.includes("pink") || s.includes("party") || s.includes("parti")) return "#EC4899";
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return MOOD_PALETTE[h % MOOD_PALETTE.length];
+  }
+
+  function rgbToHex(r, g, b) {
+    const c = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+    return `#${c(r)}${c(g)}${c(b)}`;
+  }
+
+  function loadSceneColorCache() {
+    try {
+      return JSON.parse(localStorage.getItem("faewox_scene_colors_v1") || "{}") || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveSceneColorCache(map) {
+    try {
+      localStorage.setItem("faewox_scene_colors_v1", JSON.stringify(map));
+    } catch (_) {}
   }
 
   class FaewoxSelectCard extends HTMLElement {
-    constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; this._hass = null; this._lastKey = ""; }
-    static getConfigElement() { return document.createElement("faewox-select-card-editor"); }
-    static getStubConfig() { return { entity: "input_select.cave_sahne_secici", name: "Cave Sahne", icon: "faewox:palette" }; }
-    setConfig(c) { this._config = Object.assign({ entity: "", name: "", icon: "faewox:palette", accent_color: "" }, c || {}); this._lastKey = ""; this._render(); }
-    set hass(h) { this._hass = h; this._render(); }
-    getCardSize() { return 2; }
-    getGridOptions() { return { columns: 12, min_columns: 6 }; }
-    _render() {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._hass = null;
+      this._lastKey = "";
+      this._open = false;
+      this._optimistic = null;
+      this._onDocClick = (e) => {
+        if (this._open && !e.composedPath().includes(this)) {
+          this._open = false;
+          this._render(true);
+        }
+      };
+    }
+
+    connectedCallback() {
+      document.addEventListener("click", this._onDocClick, true);
+    }
+
+    disconnectedCallback() {
+      document.removeEventListener("click", this._onDocClick, true);
+    }
+
+    static getConfigElement() {
+      return document.createElement("faewox-select-card-editor");
+    }
+
+    static getStubConfig() {
+      return { entity: "input_select.cave_sahne_secici", name: "Cave Sahne", icon: "faewox:palette", color_entities: [] };
+    }
+
+    setConfig(c) {
+      this._config = Object.assign({ entity: "", name: "", icon: "faewox:palette", accent_color: "", color_entities: [], option_colors: {} }, c || {});
+      this._lastKey = "";
+      this._render(true);
+    }
+
+    set hass(h) {
+      this._hass = h;
+      this._render(false);
+    }
+
+    getCardSize() {
+      return 2;
+    }
+
+    getGridOptions() {
+      return { columns: 12, min_columns: 6 };
+    }
+
+    _sampleLightsColor() {
+      const c = this._config || {};
+      const list = Array.isArray(c.color_entities) ? c.color_entities : [];
+      if (!this._hass || !list.length) return null;
+      const vibrant = [];
+      const all = [];
+      for (const eid of list) {
+        const st = this._hass.states[eid];
+        if (!st || st.state !== "on") continue;
+        const rgb = st.attributes?.rgb_color;
+        if (!Array.isArray(rgb) || rgb.length < 3) continue;
+        all.push(rgb);
+        const mx = Math.max(rgb[0], rgb[1], rgb[2]);
+        const mn = Math.min(rgb[0], rgb[1], rgb[2]);
+        if (mx - mn >= 32) vibrant.push(rgb);
+      }
+      const src = vibrant.length ? vibrant : all;
+      if (!src.length) return null;
+      const avg = src.reduce((acc, r) => [acc[0] + r[0], acc[1] + r[1], acc[2] + r[2]], [0, 0, 0]).map((v) => v / src.length);
+      return rgbToHex(avg[0], avg[1], avg[2]);
+    }
+
+    _optionColor(opt, isCurrent, liveHex, cache) {
+      const c = this._config || {};
+      if (c.option_colors && c.option_colors[opt]) return c.option_colors[opt];
+      if (isCurrent && liveHex) return liveHex;
+      const ck = `${c.entity}::${opt}`;
+      if (cache[ck]) return cache[ck];
+      return sceneMoodColor(opt);
+    }
+
+    _render(force = false) {
       const c = this._config || {};
       const st = this._hass && c.entity ? this._hass.states[c.entity] : null;
       const opts = (st && Array.isArray(st.attributes?.options) ? st.attributes.options : []).filter((o) => o && o !== "—");
-      const cur = st ? st.state : "";
-      const key = `${cur}|${opts.join(",")}|${c.name}|${c.icon}|${c.accent_color}`;
-      // Never destroy an open <select> dropdown when unrelated HA states tick!
-      if (key === this._lastKey) return;
-      if (this.shadowRoot.activeElement && this.shadowRoot.activeElement.id === "sel") return;
+      const haCur = st ? st.state : "";
+      if (this._optimistic && haCur === this._optimistic) this._optimistic = null;
+      const cur = this._optimistic || haCur;
+      const liveHex = !this._optimistic ? this._sampleLightsColor() : null;
+
+      // Remember the room's actual color for this active scene so dropdown shows real colors!
+      const cache = loadSceneColorCache();
+      if (liveHex && cur && c.entity) {
+        const ck = `${c.entity}::${cur}`;
+        if (cache[ck] !== liveHex) {
+          cache[ck] = liveHex;
+          saveSceneColorCache(cache);
+        }
+      }
+
+      const mood = c.accent_color || this._optionColor(cur, true, liveHex, cache);
+      const key = `${cur}|${mood}|${this._open}|${opts.join(",")}|${c.name}|${c.icon}|${c.accent_color}`;
+      if (!force && (key === this._lastKey || this._open)) return;
       this._lastKey = key;
 
       const name = c.name || st?.attributes?.friendly_name || "Seçim";
       const svg = resolveSvg(c.icon || "faewox:palette");
-      const mood = c.accent_color || sceneMoodColor(cur);
 
       this.shadowRoot.innerHTML = `
         <style>
-          :host { display: block; }
+          :host { display: block; position: relative; z-index: ${this._open ? 40 : 1}; }
           .card {
-            background: linear-gradient(155deg, ${mood}22 0%, #131417 58%);
-            border: 1px solid ${mood}55; border-radius: 20px; padding: 12px 15px;
-            display: flex; align-items: center; gap: 12px; transition: border-color .3s, background .3s;
+            position: relative;
+            background: linear-gradient(155deg, ${mood}28 0%, #131417 58%);
+            border: 1px solid ${mood}66; border-radius: 20px; padding: 12px 15px;
+            display: flex; align-items: center; gap: 12px; transition: border-color .14s ease, background .14s ease;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
             color: #ECEDEE;
           }
-          .ic { width: 42px; height: 42px; border-radius: 13px; background: ${mood}24; border: 1px solid ${mood}55; display: grid; place-items: center; flex: none; }
-          .ic svg { width: 22px; height: 22px; display: block; }
-          .mid { flex: 1; min-width: 0; display: grid; gap: 4px; }
-          .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: ${mood}; font-weight: 700; }
-          select {
-            width: 100%; height: 34px; border-radius: 10px; border: 1px solid rgba(255,255,255,.1);
-            background: #18191D; color: #ECEDEE; font-size: 13.5px; font-weight: 600; padding: 0 10px; outline: none; cursor: pointer;
+          .ic {
+            width: 42px; height: 42px; border-radius: 13px; background: ${mood}28;
+            border: 1px solid ${mood}66; display: grid; place-items: center; flex: none;
+            transition: background .14s ease, border-color .14s ease;
           }
-          select:focus { border-color: ${mood}; }
+          .ic svg { width: 22px; height: 22px; display: block; }
+          .mid { flex: 1; min-width: 0; display: grid; gap: 4px; position: relative; }
+          .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: ${mood}; font-weight: 700; transition: color .14s ease; }
+          .trig {
+            width: 100%; height: 36px; border-radius: 11px; border: 1px solid ${this._open ? mood : "rgba(255,255,255,.11)"};
+            background: #18191D; color: #ECEDEE; font-size: 13.5px; font-weight: 600; padding: 0 11px;
+            display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer;
+            transition: border-color .14s ease, background .14s ease; text-align: left;
+          }
+          .trig:hover { border-color: ${mood}99; background: #1D1F24; }
+          .trig-l { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+          .trig-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 8px currentColor; }
+          .chev { font-size: 11px; color: #9AA0A6; transition: transform .14s ease; transform: rotate(${this._open ? "180deg" : "0deg"}); flex: none; }
+          .menu {
+            position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 99;
+            background: #141519; border: 1px solid rgba(255,255,255,.14); border-radius: 14px;
+            padding: 6px; display: ${this._open ? "grid" : "none"}; gap: 4px;
+            max-height: 240px; overflow-y: auto; box-shadow: 0 16px 38px rgba(0,0,0,.65);
+          }
+          .opt {
+            width: 100%; border: 1px solid transparent; border-radius: 10px; padding: 8px 10px;
+            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            color: #ECEDEE; font-size: 13px; font-weight: 600; cursor: pointer; text-align: left;
+            transition: transform .1s ease, filter .12s ease;
+          }
+          .opt:hover { filter: brightness(1.18); transform: translateX(2px); }
+          .opt-l { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+          .chk { font-size: 12px; font-weight: 800; }
         </style>
         <div class="card">
           <div class="ic">${svg || `<ha-icon icon="mdi:palette" style="--mdc-icon-size:20px;color:${mood}"></ha-icon>`}</div>
           <div class="mid">
             <div class="lbl">${name}</div>
-            <select id="sel">
-              ${opts.map((o) => `<option value="${o}" ${o === cur ? "selected" : ""}>${o}</option>`).join("")}
-            </select>
+            <button type="button" class="trig" id="trig" aria-expanded="${this._open}">
+              <span class="trig-l">
+                <span class="dot" style="background:${mood};color:${mood}"></span>
+                <span class="trig-txt">${cur || "Seçin"}</span>
+              </span>
+              <span class="chev">▼</span>
+            </button>
+            <div class="menu" id="menu">
+              ${opts
+                .map((o) => {
+                  const oc = c.accent_color || this._optionColor(o, o === cur, liveHex, cache);
+                  const active = o === cur;
+                  return `<button type="button" class="opt" data-opt="${o.replace(/"/g, "&quot;")}" style="background:${active ? oc + "36" : oc + "1a"};border-color:${active ? oc + "88" : oc + "33"}">
+                    <span class="opt-l"><span class="dot" style="background:${oc};color:${oc}"></span><span>${o}</span></span>
+                    ${active ? `<span class="chk" style="color:${oc}">✓</span>` : ""}
+                  </button>`;
+                })
+                .join("")}
+            </div>
           </div>
         </div>
       `;
-      this.shadowRoot.getElementById("sel").onchange = (e) => {
-        if (!this._hass || !c.entity) return;
-        const domain = c.entity.split(".")[0];
-        this._hass.callService(domain, "select_option", { entity_id: c.entity, option: e.target.value });
+
+      this.shadowRoot.getElementById("trig").onclick = (e) => {
+        e.stopPropagation();
+        this._open = !this._open;
+        this._render(true);
       };
+      this.shadowRoot.querySelectorAll("[data-opt]").forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const chosen = btn.dataset.opt;
+          this._optimistic = chosen;
+          this._open = false;
+          this._render(true);
+          if (this._hass && c.entity) {
+            const domain = c.entity.split(".")[0];
+            this._hass.callService(domain, "select_option", { entity_id: c.entity, option: chosen });
+          }
+        };
+      });
     }
   }
 
@@ -2197,15 +2468,81 @@
     ],
     FaewoxPersonCard.getStubConfig()
   );
-  const FaewoxSelectCardEditor = makeSimpleEditor(
-    [
-      { key: "entity", label: "Seçim Varlığı (select / input_select)", domain: ["select", "input_select"] },
-      { key: "name", label: "Başlık", def: "Cave Sahne" },
-      { key: "icon", label: "İkon", kind: "icon", def: "faewox:palette", ph: "faewox:palette" },
-      { key: "accent_color", label: "Özel Renk (boş = sahneye göre)", kind: "color", ph: "#DE541E" },
-    ],
-    FaewoxSelectCard.getStubConfig()
-  );
+  class FaewoxSelectCardEditor extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; this._hass = null; }
+    setConfig(c) { this._config = Object.assign(FaewoxSelectCard.getStubConfig(), c || {}); this._render(); }
+    set hass(h) { this._hass = h; if (!this.shadowRoot.innerHTML) this._render(); }
+    _emit(p) {
+      this._config = Object.assign({}, this._config, p);
+      this.dispatchEvent(new CustomEvent("config-changed", { bubbles: true, composed: true, detail: { config: this._config } }));
+      this._render();
+    }
+    _render() {
+      const c = this._config || {};
+      const all = this._hass ? Object.keys(this._hass.states).sort() : [];
+      const selects = all.filter((e) => e.startsWith("select.") || e.startsWith("input_select."));
+      const lights = all.filter((e) => e.startsWith("light."));
+      const curLights = Array.isArray(c.color_entities) ? c.color_entities : [];
+      const icSvg = resolveSvg(c.icon || "faewox:palette");
+      this.shadowRoot.innerHTML = `
+        <style>
+          .w { display: grid; gap: 11px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); color: var(--primary-text-color, #fff); font-family: inherit; }
+          label.f { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
+          select, input[type="text"] { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; color: #fff; font-size: 13px; width: 100%; box-sizing: border-box; }
+          .row { display: flex; align-items: center; gap: 8px; }
+          .pv { width: 36px; height: 36px; border-radius: 10px; background: #18191D; border: 1px solid rgba(255,255,255,.12); display: grid; place-items: center; flex: none; }
+          .pv svg { width: 22px; height: 22px; display: block; }
+          input[type="color"] { width: 42px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; padding: 3px; cursor: pointer; }
+          .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+          .chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 8px; background: rgba(255,255,255,.07); font-size: 11.5px; color: #ECEDEE; }
+          .chip button { background: none; border: none; color: #F87171; cursor: pointer; font-weight: 700; padding: 0; }
+        </style>
+        <div class="w">
+          <label class="f">Seçim Varlığı (select / input_select)
+            <select id="entity">
+              <option value="">Seçin</option>
+              ${selects.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}
+            </select>
+          </label>
+          <label class="f">Başlık<input id="name" type="text" value="${c.name || ""}" placeholder="Cave Sahne" /></label>
+          <label class="f">İkon
+            <div class="row">
+              <div class="pv">${icSvg || `<ha-icon icon="${c.icon || "mdi:palette"}" style="--mdc-icon-size:20px"></ha-icon>`}</div>
+              <input id="icon" type="text" value="${c.icon || "faewox:palette"}" placeholder="faewox:palette" />
+            </div>
+          </label>
+          <label class="f">Sabit Renk (boş = sahneye &amp; odadaki ışıklara göre otomatik)
+            <div class="row">
+              <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#DE541E"}" />
+              <input id="accent_color" type="text" value="${c.accent_color || ""}" placeholder="Otomatik" />
+            </div>
+          </label>
+          <label class="f">Canlı Renk Örnekleme Işıkları (Sahnenin ortalama rengini otomatik algılar — ${curLights.length} ışık)
+            <div class="chips">
+              ${curLights.map((eid) => `<span class="chip">${eid}<button type="button" data-rm="${eid}">×</button></span>`).join("")}
+            </div>
+            <select id="add_light">
+              <option value="">+ Oda Işığı Ekle...</option>
+              ${lights.map((e) => `<option value="${e}">${e}</option>`).join("")}
+            </select>
+          </label>
+        </div>
+      `;
+      ["entity", "name", "icon", "accent_color"].forEach((k) => {
+        this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
+      });
+      this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      this.shadowRoot.getElementById("add_light").onchange = (e) => {
+        const val = e.target.value;
+        if (!val) return;
+        const next = curLights.includes(val) ? curLights : [...curLights, val];
+        this._emit({ color_entities: next });
+      };
+      this.shadowRoot.querySelectorAll("[data-rm]").forEach((btn) => {
+        btn.onclick = () => this._emit({ color_entities: curLights.filter((x) => x !== btn.dataset.rm) });
+      });
+    }
+  }
 
   // Register all cards & editors
   if (!customElements.get("faewox-thermostat-card")) customElements.define("faewox-thermostat-card", FaewoxThermostatCard);
