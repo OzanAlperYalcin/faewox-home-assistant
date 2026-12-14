@@ -1019,7 +1019,9 @@
             statusText = `${isOpen ? "Açık" : "Kapalı"}${rt ? ` · ${rt}` : ""}`;
             if (cfg.secondary_entity && this._hass?.states[cfg.secondary_entity]) {
               const secOn = this._hass.states[cfg.secondary_entity].state === "on";
-              badgeHtml = `<span class="bdg-ic ${secOn ? "motion-on" : ""}" title="${secOn ? "Hareket Algılandı" : "Hareket Yok"}"><ha-icon icon="${secOn ? "mdi:motion-sensor" : "mdi:motion-sensor-off"}" style="--mdc-icon-size:15px"></ha-icon></span>`;
+              const secIc = cfg.secondary_icon || "mdi:motion-sensor";
+              const secOffIc = secIc.endsWith("-off") ? secIc : secIc + "-off";
+              badgeHtml = `<span class="bdg-ic ${secOn ? "motion-on" : ""}" title="${secOn ? "Aktif" : "Pasif"}"><ha-icon icon="${secOn ? secIc : secOffIc}" style="--mdc-icon-size:15px"></ha-icon></span>`;
             }
           } else {
             statusText = st.state === "on" ? "Açık" : st.state === "off" ? "Kapalı" : st.state;
@@ -1035,6 +1037,11 @@
         borderCol = active ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.52)` : "rgba(255,255,255,0.07)";
         bgCol = active ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.11)` : "#18191D";
         statusText = active ? (briPct != null ? `%${briPct}` : "Açık") : "Kapalı";
+      }
+
+      if (cfg.accent_color && active) {
+        borderCol = cfg.accent_color + "99";
+        bgCol = cfg.accent_color + "1c";
       }
 
       const svg = resolveSvg(cfg.icon || "faewox:lightbulb");
@@ -1060,19 +1067,19 @@
           .tile {
             position: relative; height: 100%; box-sizing: border-box;
             user-select: none; -webkit-user-select: none; cursor: pointer;
-            background: ${bgCol}; border: 1.5px solid ${borderCol}; border-radius: 18px;
-            padding: 12px 8px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-            gap: 5px; text-align: center; min-height: 98px; transition: transform .12s, border-color .2s, background .2s;
+            background: ${bgCol}; border: 1.5px solid ${borderCol}; border-radius: 17px;
+            padding: 10px 6px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 4px; text-align: center; min-height: 82px; transition: transform .12s, border-color .2s, background .2s;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
           }
           .tile:hover { border-color: rgba(255,255,255,0.22); }
           .tile:active { transform: scale(.96); }
           .bdg {
-            position: absolute; top: 8px; right: 8px; font-size: 10px; font-weight: 700;
-            padding: 2px 7px; border-radius: 99px; background: rgba(255,255,255,.08); color: #B3B7BE;
+            position: absolute; top: 7px; right: 7px; font-size: 10px; font-weight: 700;
+            padding: 2px 6px; border-radius: 99px; background: rgba(255,255,255,.08); color: #B3B7BE;
           }
           .bdg-ic {
-            position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%;
+            position: absolute; top: 7px; right: 7px; width: 22px; height: 22px; border-radius: 50%;
             display: grid; place-items: center; background: rgba(255,255,255,.06); color: #64748B;
           }
           .bdg-ic.motion-on {
@@ -1083,7 +1090,7 @@
           .bdg.heat { background: rgba(222,84,30,.22); color: #DE541E; }
           .bdg.warn { background: rgba(245,158,11,.22); color: #FBBF24; animation: faewox-pulse 1.8s ease-in-out infinite; }
           .ic {
-            width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;
+            width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
             filter: ${active ? "none" : "grayscale(1) opacity(0.55)"}; transition: filter .2s;
             ${spin ? "animation: faewox-drum-spin 1.8s linear infinite;" : active && mode === "light" ? "animation: faewox-glow-breathe 3.2s ease-in-out infinite;" : ""}
           }
@@ -1146,78 +1153,120 @@
       const mode = c.mode || "auto";
       const tap = c.tap_action || "toggle";
       const hold = c.hold_action || "popup";
+      const icPrev = resolveSvg(c.icon || "faewox:lightbulb");
 
       this.shadowRoot.innerHTML = `
         <style>
-          .wrap { display: grid; gap: 12px; padding: 8px 0; font-family: inherit; color: var(--primary-text-color, #ECEDEE); }
+          .wrap { display: grid; gap: 14px; padding: 8px 0; font-family: inherit; color: var(--primary-text-color, #ECEDEE); }
+          .sec { background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); border-radius: 14px; padding: 12px; display: grid; gap: 10px; }
+          .sttl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: #DE541E; }
           .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
           label.fld { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
           select, input[type="text"] {
             height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14);
             background: var(--card-background-color, #18191D); color: var(--primary-text-color, #fff); font-size: 13px; width: 100%; box-sizing: border-box;
           }
+          .ic-row { display: flex; align-items: center; gap: 8px; }
+          .ic-pv { width: 36px; height: 36px; border-radius: 10px; background: #18191D; border: 1px solid rgba(255,255,255,.12); display: grid; place-items: center; flex: none; }
+          .ic-pv svg { width: 22px; height: 22px; display: block; }
+          .col-row { display: flex; align-items: center; gap: 8px; }
+          input[type="color"] { width: 42px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; padding: 3px; cursor: pointer; }
         </style>
         <div class="wrap">
-          <div class="g2">
-            <label class="fld">Varlık (Entity)
-              <select id="entity">
-                <option value="">Yok (Sadece Pop-up)</option>
-                ${allEnts.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}
-              </select>
-            </label>
-            <label class="fld">Kart Modu
-              <select id="mode">
-                <option value="auto" ${mode === "auto" ? "selected" : ""}>Otomatik</option>
-                <option value="light" ${mode === "light" ? "selected" : ""}>Işık / Anahtar</option>
-                <option value="washer" ${mode === "washer" ? "selected" : ""}>Çamaşır Makinesi (Dönen Tambur)</option>
-                <option value="climate" ${mode === "climate" ? "selected" : ""}>Kombi / Termostat</option>
-                <option value="energy" ${mode === "energy" ? "selected" : ""}>Enerji (W + ₺)</option>
-                <option value="navigate" ${mode === "navigate" ? "selected" : ""}>Pop-up / Kısayol</option>
-              </select>
-            </label>
-          </div>
-          <div class="g2">
-            <label class="fld">Ad<input id="name" type="text" value="${c.name || ""}" placeholder="Otomatik" /></label>
-            <label class="fld">İkon<input id="icon" type="text" value="${c.icon || "faewox:lightbulb"}" placeholder="faewox:ceiling-light" /></label>
-          </div>
-          <div class="g2">
-            <label class="fld">Tek Tıklama
-              <select id="tap_action">
-                <option value="toggle" ${tap === "toggle" ? "selected" : ""}>Aç / Kapat</option>
-                <option value="popup" ${tap === "popup" ? "selected" : ""}>Işık Penceresi</option>
-                <option value="navigate" ${tap === "navigate" ? "selected" : ""}>Pop-up / Adrese Git (#hash)</option>
-                <option value="more-info" ${tap === "more-info" ? "selected" : ""}>HA Cihaz Penceresi</option>
-              </select>
-            </label>
-            <label class="fld">Basılı Tutma
-              <select id="hold_action">
-                <option value="popup" ${hold === "popup" ? "selected" : ""}>Işık Penceresi</option>
-                <option value="more-info" ${hold === "more-info" ? "selected" : ""}>HA Cihaz Penceresi</option>
-                <option value="toggle" ${hold === "toggle" ? "selected" : ""}>Aç / Kapat</option>
-                <option value="navigate" ${hold === "navigate" ? "selected" : ""}>Pop-up / Adrese Git</option>
-                <option value="none" ${hold === "none" ? "selected" : ""}>Yok</option>
-              </select>
+          <div class="sec">
+            <div class="sttl">1. Temel Görünüm</div>
+            <div class="g2">
+              <label class="fld">Varlık (Entity)
+                <select id="entity">
+                  <option value="">Yok (Sadece Pop-up)</option>
+                  ${allEnts.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}
+                </select>
+              </label>
+              <label class="fld">Kart Modu
+                <select id="mode">
+                  <option value="auto" ${mode === "auto" ? "selected" : ""}>Otomatik</option>
+                  <option value="light" ${mode === "light" ? "selected" : ""}>Işık / Anahtar</option>
+                  <option value="washer" ${mode === "washer" ? "selected" : ""}>Çamaşır / Bulaşık (Dönen Tambur)</option>
+                  <option value="climate" ${mode === "climate" ? "selected" : ""}>Kombi / Termostat</option>
+                  <option value="energy" ${mode === "energy" ? "selected" : ""}>Enerji (W + ₺)</option>
+                  <option value="navigate" ${mode === "navigate" ? "selected" : ""}>Pop-up / Kapı / Pil / Priz</option>
+                </select>
+              </label>
+            </div>
+            <div class="g2">
+              <label class="fld">Başlık Adı<input id="name" type="text" value="${c.name || ""}" placeholder="Otomatik" /></label>
+              <label class="fld">Özel Vurgu Rengi (boş = otomatik)
+                <div class="col-row">
+                  <input id="accent_color_pick" type="color" value="${c.accent_color || "#DE541E"}" />
+                  <input id="accent_color" type="text" value="${c.accent_color || ""}" placeholder="Otomatik" />
+                </div>
+              </label>
+            </div>
+            <label class="fld">İkon (faewox:... veya mdi:...)
+              <div class="ic-row">
+                <div class="ic-pv">${icPrev || `<ha-icon icon="${c.icon || "mdi:lightbulb"}" style="--mdc-icon-size:20px"></ha-icon>`}</div>
+                <input id="icon" type="text" value="${c.icon || "faewox:lightbulb"}" placeholder="faewox:ceiling-light" />
+              </div>
             </label>
           </div>
-          <label class="fld">Pop-up / Adres Yolu (ör. #tv-unitesi, #prizler, #pilli-cihazlar)
-            <input id="navigation_path" type="text" value="${c.navigation_path || ""}" placeholder="#tv-unitesi" />
-          </label>
-          <div class="g2">
-            <label class="fld">Güç Sensörü (Çamaşır Makinesi için)
-              <input id="power_entity" type="text" value="${c.power_entity || ""}" placeholder="sensor.sonoff_priz_camasir_makinesi_power" />
+
+          <div class="sec">
+            <div class="sttl">2. Tıklama &amp; Pop-up Eylemleri</div>
+            <div class="g2">
+              <label class="fld">Tek Tıklama
+                <select id="tap_action">
+                  <option value="toggle" ${tap === "toggle" ? "selected" : ""}>Aç / Kapat</option>
+                  <option value="popup" ${tap === "popup" ? "selected" : ""}>Işık Penceresi</option>
+                  <option value="navigate" ${tap === "navigate" ? "selected" : ""}>Pop-up / Adrese Git (#hash)</option>
+                  <option value="more-info" ${tap === "more-info" ? "selected" : ""}>HA Cihaz Penceresi</option>
+                </select>
+              </label>
+              <label class="fld">Basılı Tutma
+                <select id="hold_action">
+                  <option value="popup" ${hold === "popup" ? "selected" : ""}>Işık Penceresi</option>
+                  <option value="more-info" ${hold === "more-info" ? "selected" : ""}>HA Cihaz Penceresi</option>
+                  <option value="toggle" ${hold === "toggle" ? "selected" : ""}>Aç / Kapat</option>
+                  <option value="navigate" ${hold === "navigate" ? "selected" : ""}>Pop-up / Adrese Git</option>
+                  <option value="none" ${hold === "none" ? "selected" : ""}>Yok</option>
+                </select>
+              </label>
+            </div>
+            <label class="fld">Pop-up Yolu (#tv-unitesi, #idotmatrix, #prizler, #pilli-cihazlar)
+              <input id="navigation_path" type="text" value="${c.navigation_path || ""}" placeholder="#tv-unitesi" />
             </label>
-            <label class="fld">Maliyet Sensörü (Enerji için)
-              <input id="cost_entity" type="text" value="${c.cost_entity || ""}" placeholder="sensor.faewox_gunluk_maliyet" />
-            </label>
+          </div>
+
+          <div class="sec">
+            <div class="sttl">3. Ek Sensörler &amp; Presence Rozeti</div>
+            <div class="g2">
+              <label class="fld">Hareket / Presence Sensörü (Sağ Üst İkon)
+                <select id="secondary_entity">
+                  <option value="">Yok</option>
+                  ${allEnts.filter((e) => e.startsWith("binary_sensor.")).map((e) => `<option value="${e}" ${c.secondary_entity === e ? "selected" : ""}>${e}</option>`).join("")}
+                </select>
+              </label>
+              <label class="fld">Presence İkonu
+                <input id="secondary_icon" type="text" value="${c.secondary_icon || "mdi:motion-sensor"}" placeholder="mdi:motion-sensor" />
+              </label>
+            </div>
+            <div class="g2">
+              <label class="fld">Güç Sensörü (Çamaşır / Bulaşık W)
+                <input id="power_entity" type="text" value="${c.power_entity || ""}" placeholder="sensor.sonoff_priz_camasir_makinesi_power" />
+              </label>
+              <label class="fld">Maliyet Sensörü (Enerji ₺)
+                <input id="cost_entity" type="text" value="${c.cost_entity || ""}" placeholder="sensor.faewox_gunluk_maliyet" />
+              </label>
+            </div>
           </div>
         </div>
       `;
-      ["entity", "mode", "tap_action", "hold_action"].forEach((k) => {
+      ["entity", "mode", "tap_action", "hold_action", "secondary_entity"].forEach((k) => {
         this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
       });
-      ["name", "icon", "navigation_path", "power_entity", "cost_entity"].forEach((k) => {
+      ["name", "icon", "accent_color", "navigation_path", "secondary_icon", "power_entity", "cost_entity"].forEach((k) => {
         this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
       });
+      this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
     }
   }
 
@@ -1296,7 +1345,8 @@
       const maxT = Number(a.max_temp ?? 28);
       const step = Number(a.target_temp_step ?? 0.5);
       const pct = Math.max(0, Math.min(1, (tgtT - minT) / Math.max(1, maxT - minT)));
-      const col = this._tempColor(tgtT, on);
+      const col = cfg.accent_color || this._tempColor(tgtT, on);
+      const customIc = cfg.icon ? resolveSvg(cfg.icon) : "";
 
       // 270° circular arc (r=74, circumference=464.96, 270° = 348.72)
       const arcLen = 348.72;
@@ -1360,10 +1410,10 @@
         <div class="card">
           <div class="hd">
             <div class="lhd">
-              <div class="icb"><ha-icon icon="${on ? "mdi:fire" : "mdi:snowflake"}" style="--mdc-icon-size:22px"></ha-icon></div>
+              <div class="icb">${customIc ? `<span style="width:22px;height:22px;display:block">${customIc}</span>` : `<ha-icon icon="${cfg.icon || (on ? "mdi:fire" : "mdi:snowflake")}" style="--mdc-icon-size:22px"></ha-icon>`}</div>
               <div>
                 <div class="lbl">${name}</div>
-                <div class="nm">${on ? (heating ? "Isıtıyor" : "Beklemede") : "Kapalı · Buz Modu"}</div>
+                <div class="nm">${on ? (heating ? "Isıtıyor" : "Beklemede") : "Kapalı"}</div>
               </div>
             </div>
             <button class="pwr" id="pwr">${on ? "Açık" : "Kapalı"}</button>
@@ -1464,12 +1514,10 @@
       return { columns: 12, min_columns: 6 };
     }
 
-    getGridOptions() {
-      return { columns: 12, min_columns: 6 };
-    }
-
     _render() {
       const cfg = this._config || {};
+      const col = cfg.accent_color || "#F59E0B";
+      const customIc = cfg.icon ? resolveSvg(cfg.icon) : "";
       const pSt = this._hass && cfg.power_entity ? this._hass.states[cfg.power_entity] : null;
       const eSt = this._hass && cfg.energy_entity ? this._hass.states[cfg.energy_entity] : null;
       const cSt = this._hass && cfg.cost_entity ? this._hass.states[cfg.cost_entity] : null;
@@ -1489,8 +1537,8 @@
         <style>
           :host { display: block; }
           .card {
-            background: linear-gradient(155deg, rgba(245,158,11,0.12) 0%, #131417 55%);
-            border: 1px solid rgba(245,158,11,0.32);
+            background: linear-gradient(155deg, ${col}20 0%, #131417 55%);
+            border: 1px solid ${col}55;
             border-radius: 22px; padding: 16px 18px; cursor: pointer;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
             color: #ECEDEE;
@@ -1498,26 +1546,27 @@
           .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
           .l { display: flex; align-items: center; gap: 12px; }
           .bolt {
-            width: 44px; height: 44px; border-radius: 14px; background: rgba(245,158,11,0.18);
-            border: 1px solid rgba(245,158,11,0.4); display: grid; place-items: center;
-            color: #FBBF24; font-size: 22px; flex: none;
+            width: 44px; height: 44px; border-radius: 14px; background: ${col}2e;
+            border: 1px solid ${col}66; display: grid; place-items: center;
+            color: ${col}; font-size: 22px; flex: none;
           }
-          .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: #FCD34D; font-weight: 700; }
+          .bolt svg { width: 22px; height: 22px; display: block; }
+          .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: ${col}; font-weight: 700; }
           .w { font-size: 30px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; margin-top: 2px; }
           .r { text-align: right; }
-          .cost { font-size: 20px; font-weight: 800; color: #FBBF24; line-height: 1.1; }
+          .cost { font-size: 20px; font-weight: 800; color: ${col}; line-height: 1.1; }
           .kwh { font-size: 12px; color: #9AA0A6; margin-top: 3px; }
           .load-bar { height: 8px; border-radius: 99px; background: rgba(255,255,255,.07); overflow: hidden; margin: 14px 0 10px; }
-          .load-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #F59E0B, #FDE047); width: ${loadPct}%; transition: width .35s ease; }
+          .load-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, ${col}, #FDE047); width: ${loadPct}%; transition: width .35s ease; }
           .cats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
           .cat { font-size: 11.5px; padding: 3px 9px; border-radius: 8px; background: rgba(255,255,255,.05); color: #D8DCE2; }
-          .cat b { color: #FBBF24; }
+          .cat b { color: ${col}; }
           .epdk { display: flex; justify-content: space-between; font-size: 11px; color: #8B919A; border-top: 1px solid rgba(255,255,255,.06); padding-top: 8px; }
         </style>
         <div class="card" id="card">
           <div class="top">
             <div class="l">
-              <div class="bolt">⚡</div>
+              <div class="bolt">${customIc || (cfg.icon ? `<ha-icon icon="${cfg.icon}" style="--mdc-icon-size:22px"></ha-icon>` : "⚡")}</div>
               <div>
                 <div class="lbl">${cfg.name || "Ev Enerjisi"}</div>
                 <div class="w">${watts} W</div>
@@ -1801,13 +1850,15 @@
       const ulUnit = ulSt?.attributes?.unit_of_measurement || "KiB/s";
       const dlCol = this._dlColor(dlVal);
       const ulCol = this._ulColor(ulVal);
+      const col = cfg.accent_color || "#A855F7";
+      const customIc = cfg.icon ? resolveSvg(cfg.icon) : "";
 
       this.shadowRoot.innerHTML = `
         <style>
           :host { display: block; }
           .card {
-            background: linear-gradient(155deg, rgba(168,85,247,0.11) 0%, #131417 55%);
-            border: 1px solid rgba(168,85,247,0.28);
+            background: linear-gradient(155deg, ${col}1e 0%, #131417 55%);
+            border: 1px solid ${col}48;
             border-radius: 22px; padding: 16px 18px;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
             color: #ECEDEE;
@@ -1815,10 +1866,11 @@
           .hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
           .lhd { display: flex; align-items: center; gap: 12px; }
           .icb {
-            width: 44px; height: 44px; border-radius: 14px; background: rgba(168,85,247,0.18);
-            border: 1px solid rgba(168,85,247,0.4); display: grid; place-items: center; color: #C084FC; flex: none;
+            width: 44px; height: 44px; border-radius: 14px; background: ${col}2e;
+            border: 1px solid ${col}66; display: grid; place-items: center; color: ${col}; flex: none;
           }
-          .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: #C084FC; font-weight: 700; }
+          .icb svg { width: 22px; height: 22px; display: block; }
+          .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: ${col}; font-weight: 700; }
           .nm { font-size: 15px; font-weight: 800; line-height: 1.15; margin-top: 1px; }
           .net-pill {
             display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #D8DCE2; font-weight: 600;
@@ -1845,7 +1897,7 @@
         <div class="card">
           <div class="hd">
             <div class="lhd">
-              <div class="icb"><ha-icon icon="mdi:server-network" style="--mdc-icon-size:22px"></ha-icon></div>
+              <div class="icb">${customIc || `<ha-icon icon="${cfg.icon || "mdi:server-network"}" style="--mdc-icon-size:22px"></ha-icon>`}</div>
               <div>
                 <div class="lbl">${cfg.title || "Sistem & Keenetic Ağ"}</div>
                 <div class="nm">${online ? "Çevrimiçi" : "Bağlantı Yok"}</div>
@@ -1982,10 +2034,10 @@
   }
 
   class FaewoxSelectCard extends HTMLElement {
-    constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; this._hass = null; }
+    constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; this._hass = null; this._lastKey = ""; }
     static getConfigElement() { return document.createElement("faewox-select-card-editor"); }
     static getStubConfig() { return { entity: "input_select.cave_sahne_secici", name: "Cave Sahne", icon: "faewox:palette" }; }
-    setConfig(c) { this._config = Object.assign({ entity: "", name: "", icon: "faewox:palette" }, c || {}); this._render(); }
+    setConfig(c) { this._config = Object.assign({ entity: "", name: "", icon: "faewox:palette", accent_color: "" }, c || {}); this._lastKey = ""; this._render(); }
     set hass(h) { this._hass = h; this._render(); }
     getCardSize() { return 2; }
     getGridOptions() { return { columns: 12, min_columns: 6 }; }
@@ -1994,9 +2046,15 @@
       const st = this._hass && c.entity ? this._hass.states[c.entity] : null;
       const opts = (st && Array.isArray(st.attributes?.options) ? st.attributes.options : []).filter((o) => o && o !== "—");
       const cur = st ? st.state : "";
+      const key = `${cur}|${opts.join(",")}|${c.name}|${c.icon}|${c.accent_color}`;
+      // Never destroy an open <select> dropdown when unrelated HA states tick!
+      if (key === this._lastKey) return;
+      if (this.shadowRoot.activeElement && this.shadowRoot.activeElement.id === "sel") return;
+      this._lastKey = key;
+
       const name = c.name || st?.attributes?.friendly_name || "Seçim";
       const svg = resolveSvg(c.icon || "faewox:palette");
-      const mood = sceneMoodColor(cur);
+      const mood = c.accent_color || sceneMoodColor(cur);
 
       this.shadowRoot.innerHTML = `
         <style>
@@ -2037,34 +2095,48 @@
   }
 
   // =========================================================================
-  // Visual Editors for Thermostat, Energy, System Hub, Person & Select Cards
+  // Rich Visual Editors for Thermostat, Energy, System Hub, Person & Select
   // =========================================================================
-  function makeSimpleEditor(fields) {
+  function makeSimpleEditor(fields, defaults = {}) {
     return class extends HTMLElement {
       constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; this._hass = null; }
-      setConfig(c) { this._config = Object.assign({}, c || {}); this._render(); }
+      setConfig(c) { this._config = Object.assign({}, defaults, c || {}); this._render(); }
       set hass(h) { this._hass = h; if (!this.shadowRoot.innerHTML) this._render(); }
       _emit(p) {
         this._config = Object.assign({}, this._config, p);
         this.dispatchEvent(new CustomEvent("config-changed", { bubbles: true, composed: true, detail: { config: this._config } }));
+        this._render();
       }
       _render() {
-        const c = this._config || {};
+        const c = Object.assign({}, defaults, this._config || {});
         const all = this._hass ? Object.keys(this._hass.states).sort() : [];
         this.shadowRoot.innerHTML = `
           <style>
-            .w { display: grid; gap: 11px; padding: 8px 0; color: var(--primary-text-color, #fff); font-family: inherit; }
+            .w { display: grid; gap: 11px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); color: var(--primary-text-color, #fff); font-family: inherit; }
             label.f { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
-            select, input { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; color: #fff; font-size: 13px; width: 100%; box-sizing: border-box; }
+            select, input[type="text"], input[type="number"] { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; color: #fff; font-size: 13px; width: 100%; box-sizing: border-box; }
+            .row { display: flex; align-items: center; gap: 8px; }
+            .pv { width: 36px; height: 36px; border-radius: 10px; background: #18191D; border: 1px solid rgba(255,255,255,.12); display: grid; place-items: center; flex: none; }
+            .pv svg { width: 22px; height: 22px; display: block; }
+            input[type="color"] { width: 42px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; padding: 3px; cursor: pointer; }
           </style>
           <div class="w">
             ${fields
               .map((f) => {
+                const val = c[f.key] !== undefined && c[f.key] !== null ? c[f.key] : f.def ?? "";
                 if (f.domain) {
                   const list = all.filter((e) => f.domain.some((d) => e.startsWith(d + ".")));
-                  return `<label class="f">${f.label}<select data-k="${f.key}"><option value="">Seçin</option>${list.map((e) => `<option value="${e}" ${c[f.key] === e ? "selected" : ""}>${e}</option>`).join("")}</select></label>`;
+                  return `<label class="f">${f.label}<select data-k="${f.key}"><option value="">Seçin</option>${list.map((e) => `<option value="${e}" ${val === e ? "selected" : ""}>${e}</option>`).join("")}</select></label>`;
                 }
-                return `<label class="f">${f.label}<input type="${f.type || "text"}" data-k="${f.key}" value="${c[f.key] ?? f.def ?? ""}" /></label>`;
+                if (f.kind === "icon") {
+                  const svg = resolveSvg(val);
+                  return `<label class="f">${f.label}<div class="row"><div class="pv">${svg || `<ha-icon icon="${val || f.ph || "mdi:star"}" style="--mdc-icon-size:20px"></ha-icon>`}</div><input type="text" data-k="${f.key}" value="${val}" placeholder="${f.ph || "faewox:... veya mdi:..."}" /></div></label>`;
+                }
+                if (f.kind === "color") {
+                  const pickVal = /^#[0-9a-fA-F]{6}$/.test(val) ? val : f.ph || "#DE541E";
+                  return `<label class="f">${f.label}<div class="row"><input type="color" data-cp="${f.key}" value="${pickVal}" /><input type="text" data-k="${f.key}" value="${val}" placeholder="Otomatik" /></div></label>`;
+                }
+                return `<label class="f">${f.label}<input type="${f.type || "text"}" data-k="${f.key}" value="${val}" /></label>`;
               })
               .join("")}
           </div>
@@ -2075,40 +2147,65 @@
             this._emit({ [inp.dataset.k]: val });
           };
         });
+        this.shadowRoot.querySelectorAll("[data-cp]").forEach((inp) => {
+          inp.onchange = (e) => this._emit({ [inp.dataset.cp]: e.target.value });
+        });
       }
     };
   }
 
-  const FaewoxThermostatCardEditor = makeSimpleEditor([
-    { key: "entity", label: "Termostat Varlığı", domain: ["climate"] },
-    { key: "name", label: "Başlık", def: "Kombi" },
-    { key: "eco_temp", label: "Eko Derece (°C)", type: "number", def: 18 },
-    { key: "comfort_temp", label: "Konfor Derece (°C)", type: "number", def: 22 },
-  ]);
-  const FaewoxEnergyGaugeCardEditor = makeSimpleEditor([
-    { key: "name", label: "Başlık", def: "Ev Enerjisi" },
-    { key: "power_entity", label: "Güç Sensörü (W)", domain: ["sensor"] },
-    { key: "energy_entity", label: "Günlük Enerji Sensörü (kWh)", domain: ["sensor"] },
-    { key: "cost_entity", label: "Günlük Maliyet Sensörü (₺)", domain: ["sensor"] },
-    { key: "max_w", label: "Maksimum Güç Ölçeği (W)", type: "number", def: 2500 },
-  ]);
-  const FaewoxSystemHubCardEditor = makeSimpleEditor([
-    { key: "title", label: "Başlık", def: "Sistem & Keenetic Ağ" },
-    { key: "router_ip", label: "Router IP Sensörü", domain: ["sensor"] },
-    { key: "router_online", label: "Router Bağlantı Sensörü", domain: ["binary_sensor"] },
-    { key: "download_entity", label: "İndirme Hızı Sensörü", domain: ["sensor"] },
-    { key: "upload_entity", label: "Yükleme Hızı Sensörü", domain: ["sensor"] },
-  ]);
-  const FaewoxPersonCardEditor = makeSimpleEditor([
-    { key: "entity", label: "Kişi Varlığı", domain: ["person"] },
-    { key: "battery_entity", label: "Telefon Batarya Sensörü", domain: ["sensor"] },
-    { key: "name", label: "Özel Ad (opsiyonel)" },
-  ]);
-  const FaewoxSelectCardEditor = makeSimpleEditor([
-    { key: "entity", label: "Seçim Varlığı (select / input_select)", domain: ["select", "input_select"] },
-    { key: "name", label: "Başlık", def: "Cave Sahne" },
-    { key: "icon", label: "İkon", def: "faewox:palette" },
-  ]);
+  const FaewoxThermostatCardEditor = makeSimpleEditor(
+    [
+      { key: "entity", label: "Termostat Varlığı", domain: ["climate"] },
+      { key: "name", label: "Başlık", def: "Kombi" },
+      { key: "eco_temp", label: "Eko Derece (°C)", type: "number", def: 18 },
+      { key: "comfort_temp", label: "Konfor Derece (°C)", type: "number", def: 22 },
+      { key: "icon", label: "Özel İkon (boş = otomatik)", kind: "icon", ph: "mdi:fire" },
+      { key: "accent_color", label: "Özel Renk (boş = sıcaklığa göre)", kind: "color", ph: "#F97316" },
+    ],
+    { name: "Kombi", eco_temp: 18, comfort_temp: 22 }
+  );
+  const FaewoxEnergyGaugeCardEditor = makeSimpleEditor(
+    [
+      { key: "name", label: "Başlık", def: "Ev Enerjisi" },
+      { key: "power_entity", label: "Güç Sensörü (W)", domain: ["sensor"] },
+      { key: "energy_entity", label: "Günlük Enerji Sensörü (kWh)", domain: ["sensor"] },
+      { key: "cost_entity", label: "Günlük Maliyet Sensörü (₺)", domain: ["sensor"] },
+      { key: "max_w", label: "Maksimum Güç Ölçeği (W)", type: "number", def: 2500 },
+      { key: "icon", label: "İkon (boş = ⚡)", kind: "icon", ph: "faewox:lightning-bolt" },
+      { key: "accent_color", label: "Kart Rengi", kind: "color", ph: "#F59E0B" },
+    ],
+    FaewoxEnergyGaugeCard.getStubConfig()
+  );
+  const FaewoxSystemHubCardEditor = makeSimpleEditor(
+    [
+      { key: "title", label: "Başlık", def: "Sistem & Keenetic Ağ" },
+      { key: "router_ip", label: "Router IP Sensörü", domain: ["sensor"] },
+      { key: "router_online", label: "Router Bağlantı Sensörü", domain: ["binary_sensor"] },
+      { key: "download_entity", label: "İndirme Hızı Sensörü", domain: ["sensor"] },
+      { key: "upload_entity", label: "Yükleme Hızı Sensörü", domain: ["sensor"] },
+      { key: "icon", label: "İkon", kind: "icon", ph: "mdi:server-network" },
+      { key: "accent_color", label: "Başlık Rengi", kind: "color", ph: "#A855F7" },
+    ],
+    FaewoxSystemHubCard.getStubConfig()
+  );
+  const FaewoxPersonCardEditor = makeSimpleEditor(
+    [
+      { key: "entity", label: "Kişi Varlığı", domain: ["person"] },
+      { key: "battery_entity", label: "Telefon Batarya Sensörü", domain: ["sensor"] },
+      { key: "name", label: "Özel Ad (opsiyonel)" },
+    ],
+    FaewoxPersonCard.getStubConfig()
+  );
+  const FaewoxSelectCardEditor = makeSimpleEditor(
+    [
+      { key: "entity", label: "Seçim Varlığı (select / input_select)", domain: ["select", "input_select"] },
+      { key: "name", label: "Başlık", def: "Cave Sahne" },
+      { key: "icon", label: "İkon", kind: "icon", def: "faewox:palette", ph: "faewox:palette" },
+      { key: "accent_color", label: "Özel Renk (boş = sahneye göre)", kind: "color", ph: "#DE541E" },
+    ],
+    FaewoxSelectCard.getStubConfig()
+  );
 
   // Register all cards & editors
   if (!customElements.get("faewox-thermostat-card")) customElements.define("faewox-thermostat-card", FaewoxThermostatCard);
