@@ -533,6 +533,7 @@
 
     _render() {
       const c = this._config || {};
+      const en = getLang(this._hass) === "en";
       const weathers = this._hass
         ? Object.keys(this._hass.states)
             .filter((e) => e.startsWith("weather."))
@@ -554,49 +555,49 @@
             flex: 1; height: 30px; padding: 0 10px; border: none; border-radius: 7px;
             background: none; color: #B3B7BE; font-size: 12.5px; font-weight: 500; cursor: pointer;
           }
-          .seg button.on { background: #22E6F5; color: #0B0C0E; font-weight: 700; }
+          .seg button.on { background: #DE541E; color: #fff; font-weight: 700; }
           .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
           .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
           .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
         </style>
         <div class="wrap">
           <div class="row">
-            <label class="chk"><input id="show_clock" type="checkbox" ${c.show_clock !== false ? "checked" : ""} /> Saat</label>
-            <label class="chk"><input id="show_date" type="checkbox" ${c.show_date !== false ? "checked" : ""} /> Tarih</label>
-            <label class="chk"><input id="show_weather" type="checkbox" ${c.show_weather !== false ? "checked" : ""} /> Hava Durumu</label>
-            <label class="chk"><input id="transparent" type="checkbox" ${c.transparent ? "checked" : ""} /> Şeffaf Zemin</label>
+            <label class="chk"><input id="show_clock" type="checkbox" ${c.show_clock !== false ? "checked" : ""} /> ${en ? "Clock" : "Saat"}</label>
+            <label class="chk"><input id="show_date" type="checkbox" ${c.show_date !== false ? "checked" : ""} /> ${en ? "Date" : "Tarih"}</label>
+            <label class="chk"><input id="show_weather" type="checkbox" ${c.show_weather !== false ? "checked" : ""} /> ${en ? "Weather" : "Hava Durumu"}</label>
+            <label class="chk"><input id="transparent" type="checkbox" ${c.transparent ? "checked" : ""} /> ${en ? "Transparent" : "Şeffaf Zemin"}</label>
           </div>
 
           <label class="fld">
-            Hava Durumu Varlığı
+            ${en ? "Weather Entity" : "Hava Durumu Varlığı"}
             <select id="entity">
-              <option value="">Seçilmedi</option>
+              <option value="">${en ? "None" : "Seçilmedi"}</option>
               ${weathers.map((w) => `<option value="${w}" ${c.entity === w ? "selected" : ""}>${w}</option>`).join("")}
             </select>
           </label>
 
           <label class="fld">
-            Yerleşim Düzeni
+            ${en ? "Layout" : "Yerleşim Düzeni"}
             <div class="seg">
-              <button type="button" data-lay="stacked" class="${layout === "stacked" ? "on" : ""}">Alt Alta</button>
-              <button type="button" data-lay="horizontal" class="${layout === "horizontal" ? "on" : ""}">Yan Yana</button>
-              <button type="button" data-lay="inline" class="${layout === "inline" ? "on" : ""}">Tek Satır</button>
+              <button type="button" data-lay="stacked" class="${layout === "stacked" ? "on" : ""}">${en ? "Stacked" : "Alt Alta"}</button>
+              <button type="button" data-lay="horizontal" class="${layout === "horizontal" ? "on" : ""}">${en ? "Side by Side" : "Yan Yana"}</button>
+              <button type="button" data-lay="inline" class="${layout === "inline" ? "on" : ""}">${en ? "Single Line" : "Tek Satır"}</button>
             </div>
           </label>
 
           <label class="fld">
-            Hizalama
+            ${en ? "Alignment" : "Hizalama"}
             <div class="seg">
-              <button type="button" data-al="left" class="${align === "left" ? "on" : ""}">Sol</button>
-              <button type="button" data-al="center" class="${align === "center" ? "on" : ""}">Orta</button>
-              <button type="button" data-al="right" class="${align === "right" ? "on" : ""}">Sağ</button>
+              <button type="button" data-al="left" class="${align === "left" ? "on" : ""}">${en ? "Left" : "Sol"}</button>
+              <button type="button" data-al="center" class="${align === "center" ? "on" : ""}">${en ? "Center" : "Orta"}</button>
+              <button type="button" data-al="right" class="${align === "right" ? "on" : ""}">${en ? "Right" : "Sağ"}</button>
             </div>
           </label>
 
           <div class="grid3">
-            <label class="fld">Saat (px)<input id="clock_size" type="number" min="20" max="96" value="${c.clock_size || 48}" /></label>
-            <label class="fld">Yazı (px)<input id="info_size" type="number" min="11" max="36" value="${c.info_size || 19}" /></label>
-            <label class="fld">İkon (px)<input id="icon_size" type="number" min="16" max="56" value="${c.icon_size || 26}" /></label>
+            <label class="fld">${en ? "Clock (px)" : "Saat (px)"}<input id="clock_size" type="number" min="20" max="96" value="${c.clock_size || 48}" /></label>
+            <label class="fld">${en ? "Text (px)" : "Yazı (px)"}<input id="info_size" type="number" min="11" max="36" value="${c.info_size || 19}" /></label>
+            <label class="fld">${en ? "Icon (px)" : "İkon (px)"}<input id="icon_size" type="number" min="16" max="56" value="${c.icon_size || 26}" /></label>
           </div>
         </div>
       `;
@@ -1818,6 +1819,7 @@
         ticks += `<line x1="100" y1="14" x2="100" y2="${i % 6 === 0 ? 22 : 19}" stroke="${activeTick ? col : "rgba(255,255,255,0.14)"}" stroke-width="${i % 6 === 0 ? 2 : 1.2}" stroke-linecap="round" transform="rotate(${deg + 90} 100 100)"/>`;
       }
 
+      const en = getLang(this._hass) === "en";
       const ecoT = Number(cfg.eco_temp ?? 18);
       const comfT = Number(cfg.comfort_temp ?? 22);
       this.shadowRoot.innerHTML = `
@@ -1871,12 +1873,12 @@
               <div class="icb">${customIc ? `<span style="width:22px;height:22px;display:block">${customIc}</span>` : `<ha-icon icon="${cfg.icon || (on ? "mdi:fire" : "mdi:snowflake")}" style="--mdc-icon-size:22px"></ha-icon>`}</div>
               <div>
                 <div class="lbl">${name}</div>
-                <div class="nm">${on ? (heating ? "Isıtıyor" : "Beklemede") : "Kapalı"}</div>
+                <div class="nm">${on ? (heating ? (en ? "Heating" : "Isıtıyor") : en ? "Standby" : "Beklemede") : en ? "Off" : "Kapalı"}</div>
               </div>
             </div>
-            <button class="pwr" id="pwr">${on ? "Açık" : "Kapalı"}</button>
+            <button class="pwr" id="pwr">${on ? (en ? "On" : "Açık") : en ? "Off" : "Kapalı"}</button>
           </div>
-          <div class="dial" id="dial" title="Termostat detaylarını aç">
+          <div class="dial" id="dial" title="${en ? "Open thermostat details" : "Termostat detaylarını aç"}">
             <svg viewBox="0 0 200 185">
               ${ticks}
               <circle cx="100" cy="100" r="74" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="8" stroke-linecap="round"
@@ -1885,15 +1887,15 @@
                 stroke-dasharray="${arcLen} 500" stroke-dashoffset="${dashOff.toFixed(1)}" transform="rotate(135 100 100)" style="transition:stroke-dashoffset .3s ease, stroke .2s"/>
             </svg>
             <div class="center">
-              <div class="mode-txt">${!on ? "Kapalı" : heating ? "Isıtıyor" : "Hazır"}</div>
+              <div class="mode-txt">${!on ? (en ? "Off" : "Kapalı") : heating ? (en ? "Heating" : "Isıtıyor") : en ? "Ready" : "Hazır"}</div>
               <div class="tgt">${tgtT.toFixed(1).replace(".", ",")}°</div>
-              <div class="cur">Oda ${curT != null ? curT.toFixed(1).replace(".", ",") + "°C" : "—"}</div>
+              <div class="cur">${en ? "Room" : "Oda"} ${curT != null ? curT.toFixed(1).replace(".", ",") + "°C" : "—"}</div>
             </div>
           </div>
           <div class="ctrl">
             <button class="btn" id="dec">−</button>
-            <button class="btn preset ${on && Math.abs(tgtT - ecoT) < 0.6 ? "on" : ""}" id="eco">Eko ${ecoT}°</button>
-            <button class="btn preset ${on && Math.abs(tgtT - comfT) < 0.6 ? "on" : ""}" id="comf">Konfor ${comfT}°</button>
+            <button class="btn preset ${on && Math.abs(tgtT - ecoT) < 0.6 ? "on" : ""}" id="eco">${en ? "Eco" : "Eko"} ${ecoT}°</button>
+            <button class="btn preset ${on && Math.abs(tgtT - comfT) < 0.6 ? "on" : ""}" id="comf">${en ? "Comfort" : "Konfor"} ${comfT}°</button>
             <button class="btn" id="inc">+</button>
           </div>
         </div>
@@ -2032,7 +2034,7 @@
             </div>
             <div class="r">
               <div class="cost">${cost} ${cur}</div>
-              <div class="kwh">${kwh} kWh bugün</div>
+              <div class="kwh">${kwh} kWh ${getLang(this._hass) === "en" ? "today" : "bugün"}</div>
             </div>
           </div>
           <div class="load-bar"><div class="load-fill"></div></div>
@@ -2041,7 +2043,7 @@
               ? `<div class="cats">${catEntries.map(([k, v]) => `<span class="cat">${k}: <b>${Math.round(Number(v))} W</b></span>`).join("")}</div>`
               : ""
           }
-          <div class="epdk"><span>EPDK Yıllık Sınır</span><span>${ytdKwh} / 3000 kWh (%${epdkPct})</span></div>
+          <div class="epdk"><span>${getLang(this._hass) === "en" ? "Annual Limit" : "EPDK Yıllık Sınır"}</span><span>${ytdKwh} / 3000 kWh (${getLang(this._hass) === "en" ? `${epdkPct}%` : `%${epdkPct}`})</span></div>
         </div>
       `;
 
@@ -2823,36 +2825,35 @@
       }
       _render() {
         const c = Object.assign({}, defaults, this._config || {});
+        const en = getLang(this._hass) === "en";
         const all = this._hass ? Object.keys(this._hass.states).sort() : [];
         this.shadowRoot.innerHTML = `
-          <style>
-            .w { display: grid; gap: 11px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); color: var(--primary-text-color, #fff); font-family: inherit; }
-            label.f { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
-            select, input[type="text"], input[type="number"] { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; color: #fff; font-size: 13px; width: 100%; box-sizing: border-box; }
-            .row { display: flex; align-items: center; gap: 8px; }
-            .pv { width: 36px; height: 36px; border-radius: 10px; background: #18191D; border: 1px solid rgba(255,255,255,.12); display: grid; place-items: center; flex: none; }
-            .pv svg { width: 22px; height: 22px; display: block; }
-            input[type="color"] { width: 42px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; padding: 3px; cursor: pointer; }
-          </style>
-          <div class="w">
-            ${fields
-              .map((f) => {
-                const val = c[f.key] !== undefined && c[f.key] !== null ? c[f.key] : f.def ?? "";
-                if (f.domain) {
-                  const list = all.filter((e) => f.domain.some((d) => e.startsWith(d + ".")));
-                  return `<label class="f">${f.label}<select data-k="${f.key}"><option value="">Seçin</option>${list.map((e) => `<option value="${e}" ${val === e ? "selected" : ""}>${e}</option>`).join("")}</select></label>`;
-                }
-                if (f.kind === "icon") {
-                  const svg = resolveSvg(val);
-                  return `<label class="f">${f.label}<div class="row"><div class="pv">${svg || `<ha-icon icon="${val || f.ph || "mdi:star"}" style="--mdc-icon-size:20px"></ha-icon>`}</div><input type="text" data-k="${f.key}" value="${val}" placeholder="${f.ph || "faewox:... veya mdi:..."}" /></div></label>`;
-                }
-                if (f.kind === "color") {
-                  const pickVal = /^#[0-9a-fA-F]{6}$/.test(val) ? val : f.ph || "#DE541E";
-                  return `<label class="f">${f.label}<div class="row"><input type="color" data-cp="${f.key}" value="${pickVal}" /><input type="text" data-k="${f.key}" value="${val}" placeholder="Otomatik" /></div></label>`;
-                }
-                return `<label class="f">${f.label}<input type="${f.type || "text"}" data-k="${f.key}" value="${val}" /></label>`;
-              })
-              .join("")}
+          <style>${ACCORDION_CSS}</style>
+          <div class="wrap">
+            <details class="acc" open>
+              <summary>${en ? "Card Settings" : "Kart Ayarları"}</summary>
+              <div class="acc-body">
+                ${fields
+                  .map((f) => {
+                    const lbl = en && f.label_en ? f.label_en : f.label;
+                    const val = c[f.key] !== undefined && c[f.key] !== null ? c[f.key] : f.def ?? "";
+                    if (f.domain) {
+                      const list = all.filter((e) => f.domain.some((d) => e.startsWith(d + ".")));
+                      return `<label class="fld">${lbl}<select data-k="${f.key}"><option value="">${en ? "Select" : "Seçin"}</option>${list.map((e) => `<option value="${e}" ${val === e ? "selected" : ""}>${e}</option>`).join("")}</select></label>`;
+                    }
+                    if (f.kind === "icon") {
+                      const svg = resolveSvg(val);
+                      return `<label class="fld">${lbl}<div class="row"><div class="pv">${svg || `<ha-icon icon="${val || f.ph || "mdi:star"}" style="--mdc-icon-size:20px"></ha-icon>`}</div><input type="text" data-k="${f.key}" value="${val}" placeholder="${f.ph || "faewox:... / mdi:..."}" /></div></label>`;
+                    }
+                    if (f.kind === "color") {
+                      const pickVal = /^#[0-9a-fA-F]{6}$/.test(val) ? val : f.ph || "#DE541E";
+                      return `<label class="fld">${lbl}<div class="row"><input type="color" data-cp="${f.key}" value="${pickVal}" /><input type="text" data-k="${f.key}" value="${val}" placeholder="${en ? "Auto" : "Otomatik"}" /></div></label>`;
+                    }
+                    return `<label class="fld">${lbl}<input type="${f.type || "text"}" data-k="${f.key}" value="${val}" /></label>`;
+                  })
+                  .join("")}
+              </div>
+            </details>
           </div>
         `;
         this.shadowRoot.querySelectorAll("[data-k]").forEach((inp) => {
@@ -2876,24 +2877,24 @@
 
   const FaewoxThermostatCardEditor = makeSimpleEditor(
     [
-      { key: "entity", label: "Termostat Varlığı", domain: ["climate"] },
-      { key: "name", label: "Başlık", def: "Kombi" },
-      { key: "eco_temp", label: "Eko Derece (°C)", type: "number", def: 18 },
-      { key: "comfort_temp", label: "Konfor Derece (°C)", type: "number", def: 22 },
-      { key: "icon", label: "Özel İkon (boş = otomatik)", kind: "icon", ph: "mdi:fire" },
-      { key: "accent_color", label: "Özel Renk (boş = sıcaklığa göre)", kind: "color", ph: "#F97316" },
+      { key: "entity", label: "Termostat Varlığı", label_en: "Thermostat Entity", domain: ["climate"] },
+      { key: "name", label: "Başlık", label_en: "Title", def: "Kombi" },
+      { key: "eco_temp", label: "Eko Derece (°C)", label_en: "Eco Temp (°C)", type: "number", def: 18 },
+      { key: "comfort_temp", label: "Konfor Derece (°C)", label_en: "Comfort Temp (°C)", type: "number", def: 22 },
+      { key: "icon", label: "Özel İkon (boş = otomatik)", label_en: "Custom Icon (empty = auto)", kind: "icon", ph: "mdi:fire" },
+      { key: "accent_color", label: "Özel Renk (boş = sıcaklığa göre)", label_en: "Custom Color (empty = by temp)", kind: "color", ph: "#F97316" },
     ],
     { name: "Kombi", eco_temp: 18, comfort_temp: 22 }
   );
   const FaewoxEnergyGaugeCardEditor = makeSimpleEditor(
     [
-      { key: "name", label: "Başlık", def: "Ev Enerjisi" },
-      { key: "power_entity", label: "Güç Sensörü (W)", domain: ["sensor"] },
-      { key: "energy_entity", label: "Günlük Enerji Sensörü (kWh)", domain: ["sensor"] },
-      { key: "cost_entity", label: "Günlük Maliyet Sensörü (₺)", domain: ["sensor"] },
-      { key: "max_w", label: "Maksimum Güç Ölçeği (W)", type: "number", def: 2500 },
-      { key: "icon", label: "İkon (boş = ⚡)", kind: "icon", ph: "faewox:lightning-bolt" },
-      { key: "accent_color", label: "Kart Rengi", kind: "color", ph: "#F59E0B" },
+      { key: "name", label: "Başlık", label_en: "Title", def: "Ev Enerjisi" },
+      { key: "power_entity", label: "Güç Sensörü (W)", label_en: "Power Sensor (W)", domain: ["sensor"] },
+      { key: "energy_entity", label: "Günlük Enerji Sensörü (kWh)", label_en: "Daily Energy Sensor (kWh)", domain: ["sensor"] },
+      { key: "cost_entity", label: "Günlük Maliyet Sensörü (₺)", label_en: "Daily Cost Sensor", domain: ["sensor"] },
+      { key: "max_w", label: "Maksimum Güç Ölçeği (W)", label_en: "Max Power Scale (W)", type: "number", def: 2500 },
+      { key: "icon", label: "İkon (boş = ⚡)", label_en: "Icon (empty = ⚡)", kind: "icon", ph: "faewox:lightning-bolt" },
+      { key: "accent_color", label: "Kart Rengi", label_en: "Card Color", kind: "color", ph: "#F59E0B" },
     ],
     FaewoxEnergyGaugeCard.getStubConfig()
   );
@@ -3136,53 +3137,53 @@
     }
     _render() {
       const c = this._config || {};
+      const en = getLang(this._hass) === "en";
       const all = this._hass ? Object.keys(this._hass.states).sort() : [];
       const selects = all.filter((e) => e.startsWith("select.") || e.startsWith("input_select."));
       const lights = all.filter((e) => e.startsWith("light."));
       const curLights = Array.isArray(c.color_entities) ? c.color_entities : [];
       const icSvg = resolveSvg(c.icon || "faewox:palette");
       this.shadowRoot.innerHTML = `
-        <style>
-          .w { display: grid; gap: 11px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); color: var(--primary-text-color, #fff); font-family: inherit; }
-          label.f { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
-          select, input[type="text"] { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; color: #fff; font-size: 13px; width: 100%; box-sizing: border-box; }
-          .row { display: flex; align-items: center; gap: 8px; }
-          .pv { width: 36px; height: 36px; border-radius: 10px; background: #18191D; border: 1px solid rgba(255,255,255,.12); display: grid; place-items: center; flex: none; }
-          .pv svg { width: 22px; height: 22px; display: block; }
-          input[type="color"] { width: 42px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; padding: 3px; cursor: pointer; }
-          .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
-          .chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 8px; background: rgba(255,255,255,.07); font-size: 11.5px; color: #ECEDEE; }
-          .chip button { background: none; border: none; color: #F87171; cursor: pointer; font-weight: 700; padding: 0; }
-        </style>
-        <div class="w">
-          <label class="f">Seçim Varlığı (select / input_select)
-            <select id="entity">
-              <option value="">Seçin</option>
-              ${selects.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}
-            </select>
-          </label>
-          <label class="f">Başlık<input id="name" type="text" value="${c.name || ""}" placeholder="Cave Sahne" /></label>
-          <label class="f">İkon
-            <div class="row">
-              <div class="pv">${icSvg || `<ha-icon icon="${c.icon || "mdi:palette"}" style="--mdc-icon-size:20px"></ha-icon>`}</div>
-              <input id="icon" type="text" value="${c.icon || "faewox:palette"}" placeholder="faewox:palette" />
+        <style>${ACCORDION_CSS}</style>
+        <div class="wrap">
+          <details class="acc" open>
+            <summary>${en ? "1. Select Box & Appearance" : "1. Seçim Kutusu & Görünüm"}</summary>
+            <div class="acc-body">
+              <div class="g2">
+                <label class="fld">${en ? "Select Entity" : "Seçim Varlığı (select / input_select)"}
+                  <select id="entity">
+                    <option value="">${en ? "Select" : "Seçin"}</option>
+                    ${selects.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}
+                  </select>
+                </label>
+                <label class="fld">${en ? "Title" : "Başlık"}<input id="name" type="text" value="${c.name || ""}" placeholder="Cave Sahne" /></label>
+              </div>
+              <label class="fld">${en ? "Icon" : "İkon"}
+                <div class="row">
+                  <div class="pv">${icSvg || `<ha-icon icon="${c.icon || "mdi:palette"}" style="--mdc-icon-size:20px"></ha-icon>`}</div>
+                  <input id="icon" type="text" value="${c.icon || "faewox:palette"}" placeholder="faewox:palette" />
+                </div>
+              </label>
+              <label class="fld">${en ? "Fixed Color (empty = auto from scene & lights)" : "Sabit Renk (boş = sahneye & ışıklara göre otomatik)"}
+                <div class="row">
+                  <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#DE541E"}" />
+                  <input id="accent_color" type="text" value="${c.accent_color || ""}" placeholder="${en ? "Auto" : "Otomatik"}" />
+                </div>
+              </label>
             </div>
-          </label>
-          <label class="f">Sabit Renk (boş = sahneye &amp; odadaki ışıklara göre otomatik)
-            <div class="row">
-              <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#DE541E"}" />
-              <input id="accent_color" type="text" value="${c.accent_color || ""}" placeholder="Otomatik" />
+          </details>
+          <details class="acc" open>
+            <summary>${en ? `2. Live Room Color Lights (${curLights.length})` : `2. Canlı Renk Örnekleme Işıkları (${curLights.length})`}</summary>
+            <div class="acc-body">
+              <div class="chips">
+                ${curLights.map((eid) => `<span class="chip">${eid}<button type="button" data-rm="${eid}">×</button></span>`).join("")}
+              </div>
+              <select id="add_light">
+                <option value="">${en ? "+ Add Room Light..." : "+ Oda Işığı Ekle..."}</option>
+                ${lights.map((e) => `<option value="${e}">${e}</option>`).join("")}
+              </select>
             </div>
-          </label>
-          <label class="f">Canlı Renk Örnekleme Işıkları (Sahnenin ortalama rengini otomatik algılar — ${curLights.length} ışık)
-            <div class="chips">
-              ${curLights.map((eid) => `<span class="chip">${eid}<button type="button" data-rm="${eid}">×</button></span>`).join("")}
-            </div>
-            <select id="add_light">
-              <option value="">+ Oda Işığı Ekle...</option>
-              ${lights.map((e) => `<option value="${e}">${e}</option>`).join("")}
-            </select>
-          </label>
+          </details>
         </div>
       `;
       ["entity", "name", "icon", "accent_color"].forEach((k) => {

@@ -3,7 +3,7 @@
   // Ensure frontend bundle (Clock/Weather + Light Tile + 1,751 colored icons) is always loaded even on cold /faewox-home loads
   if (!window.__FAEWOX_FRONTEND_LOADED && !document.querySelector('script[data-faewox-fe]')) {
     const s = document.createElement("script");
-    s.src = "/faewox_home/faewox-home-frontend.js?v=2.0.0";
+    s.src = "/faewox_home/faewox-home-frontend.js?v=2.0.1";
     s.dataset.faewoxFe = "1";
     s.onload = () => window.dispatchEvent(new CustomEvent("faewox-frontend-ready"));
     document.head.appendChild(s);
@@ -150,6 +150,9 @@
       if (!this._hass) return;
       try {
         this._data = await this._hass.callWS({ type: "faewox_home/get_state" });
+        if (this._data?.config?.language && window.__FAEWOX_SET_LANG) {
+          window.__FAEWOX_SET_LANG(this._data.config.language);
+        }
         this._loaded = true;
         this._dirty = false;
         this._render();
@@ -180,7 +183,7 @@
         config: this._data.config,
       });
       this._dirty = false;
-      this._toast("Kaydedildi");
+      this._toast(this._t("Kaydedildi", "Saved"));
       await this._load();
     }
 
@@ -239,7 +242,19 @@
       `;
     }
 
-    _chipPickerHtml(pickerId, items, selectedList, placeholder = "Ara...") {
+    _isEn() {
+      const cfg = this._data?.config || {};
+      if (cfg.language === "en") return true;
+      if (cfg.language === "tr") return false;
+      return window.__FAEWOX_GET_LANG ? window.__FAEWOX_GET_LANG(this._hass) === "en" : false;
+    }
+
+    _t(tr, en) {
+      return this._isEn() ? en : tr;
+    }
+
+    _chipPickerHtml(pickerId, items, selectedList, placeholder = "") {
+      const ph = placeholder || this._t("Ara...", "Search...");
       const sel = new Set(selectedList || []);
       const open = Boolean(this._openPickers[pickerId]);
       const selectedItems = items.filter((it) => sel.has(it.id));
@@ -251,7 +266,6 @@
           it.id.toLowerCase().includes(q)
       );
 
-      // Compact summary view by default — zero clutter! Click "Düzenle" to expand searchable picker.
       return `
         <div class="picker" data-picker="${esc(pickerId)}">
           <div class="row" style="justify-content:space-between;${open ? "margin-bottom:8px" : ""}">
@@ -261,13 +275,13 @@
                   ? selectedItems
                       .map((it) => {
                         const dot = it.dot ? `<span class="dot" style="background:${it.dot}"></span>` : "";
-                        return `<button type="button" class="chip on" data-pid="${esc(pickerId)}" data-val="${esc(it.id)}" title="Kaldırmak için tıkla">${dot}<span>${esc(it.label)}</span><span class="ck">×</span></button>`;
+                        return `<button type="button" class="chip on" data-pid="${esc(pickerId)}" data-val="${esc(it.id)}" title="${this._t("Kaldırmak için tıkla", "Click to remove")}">${dot}<span>${esc(it.label)}</span><span class="ck">×</span></button>`;
                       })
                       .join("")
-                  : `<span class="mu">Henüz seçilmedi</span>`
+                  : `<span class="mu">${this._t("Henüz seçilmedi", "None selected")}</span>`
               }
             </div>
-            <button type="button" class="btn sm" data-ptog="${esc(pickerId)}">${open ? "Tamam" : `+ Seç (${items.length})`}</button>
+            <button type="button" class="btn sm" data-ptog="${esc(pickerId)}">${open ? this._t("Tamam", "Done") : `${this._t("+ Seç", "+ Select")} (${items.length})`}</button>
           </div>
           ${
             open
@@ -275,7 +289,7 @@
                 <div style="border-top:1px solid var(--ln);padding-top:8px">
                   ${
                     items.length > 5
-                      ? `<input type="text" class="inp p-search" data-psearch="${esc(pickerId)}" placeholder="${esc(placeholder)}" value="${esc(this._chipFilters[pickerId] || "")}" />`
+                      ? `<input type="text" class="inp p-search" data-psearch="${esc(pickerId)}" placeholder="${esc(ph)}" value="${esc(this._chipFilters[pickerId] || "")}" />`
                       : ""
                   }
                   <div class="chips">
@@ -288,7 +302,7 @@
                               return `<button type="button" class="chip ${on ? "on" : ""}" data-pid="${esc(pickerId)}" data-val="${esc(it.id)}" title="${esc(it.id)}">${dot}<span>${esc(it.label)}</span>${on ? '<span class="ck">✓</span>' : ""}</button>`;
                             })
                             .join("")
-                        : `<span class="mu">Eşleşen öğe yok</span>`
+                        : `<span class="mu">${this._t("Eşleşen öğe yok", "No matching items")}</span>`
                     }
                   </div>
                 </div>
@@ -573,9 +587,9 @@
         </div>
 
         <div class="save-bar ${this._dirty ? "show" : ""}">
-          <span style="font-size:13px;font-weight:600">Kaydedilmemiş değişiklikler var</span>
-          <button class="btn sm" id="bar-discard">Vazgeç</button>
-          <button class="btn pri sm" id="bar-save">Kaydet</button>
+          <span style="font-size:13px;font-weight:600">${this._t("Kaydedilmemiş değişiklikler var", "You have unsaved changes")}</span>
+          <button class="btn sm" id="bar-discard">${this._t("Vazgeç", "Discard")}</button>
+          <button class="btn pri sm" id="bar-save">${this._t("Kaydet", "Save")}</button>
         </div>
         <div class="toast"></div>
       `;
@@ -664,8 +678,11 @@
         <div class="panel" style="padding:12px 16px">
           <div class="row" style="justify-content:space-between;align-items:center">
             <div>
-              <span class="ptitle">${iconSvg("mdi:lightbulb", "mdi:lightbulb")}<span>Kart Kataloğu &amp; İkon Stüdyosu</span></span>
-              <div class="mu" style="margin-top:4px">Tüm Faewox kartları (Akıllı Karo · Kombi · Enerji · Sistem Hub · Stor Perde · Kişi · Sahne Seçici · Mobil Alt Menü) artık doğrudan Home Assistant <strong>Kart Ekle / Düzenle</strong> ekranından tam görsel editörle özelleştirilebilir.</div>
+              <span class="ptitle">${iconSvg("mdi:lightbulb", "mdi:lightbulb")}<span>${this._t("Kart Kataloğu & İkon Stüdyosu", "Card Catalog & Icon Studio")}</span></span>
+              <div class="mu" style="margin-top:4px">${this._t(
+                "Tüm Faewox kartları (Akıllı Karo · Kombi · Enerji · Sistem Hub · Stor Perde · Kişi · Sahne Seçici · Mobil Alt Menü) artık doğrudan Home Assistant <strong>Kart Ekle / Düzenle</strong> ekranından tam görsel editörle özelleştirilebilir.",
+                "All Faewox cards (Smart Tile · Boiler · Energy · System Hub · Cover · Person · Select Box · Mobile Footer) can be customized directly from Home Assistant's <strong>Add / Edit Card</strong> visual editor."
+              )}</div>
             </div>
           </div>
         </div>
@@ -795,11 +812,11 @@
 
         <div class="panel">
           <div class="phd">
-            <span class="ptitle">${iconSvg("mdi:lightbulb", "mdi:lightbulb")}<span>Renkli İkon Tarayıcı (<code>faewox:</code> · 1.751 ikon)</span></span>
-            <span class="mu">Tıkla &amp; kopyala · Bubble Card dahil tüm kartlarda çalışır</span>
+            <span class="ptitle">${iconSvg("mdi:lightbulb", "mdi:lightbulb")}<span>${this._t("Renkli İkon Tarayıcı", "Colored Icon Browser")} (<code>faewox:</code> · 1.751)</span></span>
+            <span class="mu">${this._t("Tıkla & kopyala · Bubble Card dahil tüm kartlarda çalışır", "Click to copy · Works across all cards including Bubble Card")}</span>
           </div>
-          <input type="text" class="inp" id="ic-search" placeholder="İkon ara (ör. washing, weather, lamp, desk, tv, battery, sofa...)" value="${esc(this._iconQuery)}" />
-          <div class="ic-grid" id="ic-grid"><span class="mu">İkonlar yükleniyor...</span></div>
+          <input type="text" class="inp" id="ic-search" placeholder="${this._t("İkon ara (ör. washing, weather, lamp, desk, tv, battery...)", "Search icons (e.g. washing, weather, lamp, desk, tv, battery...)")}" value="${esc(this._iconQuery)}" />
+          <div class="ic-grid" id="ic-grid"><span class="mu">${this._t("İkonlar yükleniyor...", "Loading icons...")}</span></div>
         </div>
       `;
 
@@ -906,23 +923,23 @@
       el.innerHTML = `
         <div class="panel">
           <div class="phd">
-            <span class="ptitle">${iconSvg("mdi:lightning-bolt", "mdi:flash")}<span>Enerji &amp; EPDK Yıllık Sınır</span></span>
-            <span class="pill ac">Aktif Birim: ${snap.unit_price ?? t.tier1_price ?? 3.24} ${esc(cur)}/kWh</span>
+            <span class="ptitle">${iconSvg("mdi:lightning-bolt", "mdi:flash")}<span>${this._t("Enerji & EPDK Yıllık Sınır", "Energy & Annual Limit")}</span></span>
+            <span class="pill ac">${this._t("Aktif Birim", "Active Rate")}: ${snap.unit_price ?? t.tier1_price ?? 3.24} ${esc(cur)}/kWh</span>
           </div>
           <div class="g3">
             <div class="sub">
-              <div class="mu">Anlık Toplam Güç</div>
+              <div class="mu">${this._t("Anlık Toplam Güç", "Live Total Power")}</div>
               <div class="stat-val">${snap.total_power ?? 0} W</div>
               <div class="mu" style="margin-top:4px"><code>sensor.faewox_ev_gucu</code></div>
             </div>
             <div class="sub">
-              <div class="mu">Bugün Tüketim &amp; Maliyet</div>
+              <div class="mu">${this._t("Bugün Tüketim & Maliyet", "Today's Usage & Cost")}</div>
               <div class="stat-val">${snap.total_today_kwh ?? 0} kWh · ${snap.today_cost ?? 0} ${esc(cur)}</div>
               <div class="mu" style="margin-top:4px"><code>sensor.faewox_gunluk_maliyet</code></div>
             </div>
             <div class="sub">
-              <div class="mu">EPDK 3.000 kWh Sınırı (${snap.ytd_kwh ?? 0} kWh)</div>
-              <div class="stat-val">%${pct} <span class="mu" style="font-weight:400">(~${snap.projected_year_kwh ?? 0} kWh/yıl)</span></div>
+              <div class="mu">${this._t("EPDK 3.000 kWh Sınırı", "Annual Limit")} (${snap.ytd_kwh ?? 0} kWh)</div>
+              <div class="stat-val">${this._isEn() ? `${pct}%` : `%${pct}`} <span class="mu" style="font-weight:400">(~${snap.projected_year_kwh ?? 0} kWh/${this._t("yıl", "yr")})</span></div>
               <div class="bar-bg"><div class="bar-fill" style="width:${pct}%;background:${barColor}"></div></div>
             </div>
           </div>
@@ -952,7 +969,7 @@
         }
 
         <div class="panel">
-          <div class="phd"><span class="ptitle">Takip Edilen Cihazlar (${devs.length})</span></div>
+          <div class="phd"><span class="ptitle">${this._t("Takip Edilen Cihazlar", "Tracked Devices")} (${devs.length})</span></div>
           ${
             devs.length
               ? devs
@@ -963,24 +980,24 @@
                       <div class="sub" style="margin-bottom:10px" data-edev="${idx}">
                         <div class="row" style="justify-content:space-between;margin-bottom:10px">
                           <span class="row"><strong>${esc(d.name)}</strong><span class="pill ac">${row.net_power} W</span><span class="mu">${row.today_kwh} kWh</span></span>
-                          <button class="btn dan sm" data-del-edev="${idx}">Kaldır</button>
+                          <button class="btn dan sm" data-del-edev="${idx}">${this._t("Kaldır", "Remove")}</button>
                         </div>
                         <div class="g4">
-                          <label class="fld"><span>Ad</span><input class="inp" type="text" data-ek="name" value="${esc(d.name)}" /></label>
-                          <label class="fld"><span>Kategori</span>
+                          <label class="fld"><span>${this._t("Ad", "Name")}</span><input class="inp" type="text" data-ek="name" value="${esc(d.name)}" /></label>
+                          <label class="fld"><span>${this._t("Kategori", "Category")}</span>
                             <select class="inp" data-ek="category_id">
                               ${cats.map((c) => `<option value="${esc(c.id)}" ${d.category_id === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}
                             </select>
                           </label>
-                          <label class="fld"><span>Üst Sigorta / Paylaşımlı</span>
+                          <label class="fld"><span>${this._t("Üst Sigorta / Paylaşımlı", "Parent Breaker")}</span>
                             <select class="inp" data-ek="parent_id">
-                              <option value="">Bağımsız</option>
-                              ${devs.filter((o) => o.id !== d.id).map((o) => `<option value="${esc(o.id)}" ${d.parent_id === o.id ? "selected" : ""}>${esc(o.name)} altında</option>`).join("")}
+                              <option value="">${this._t("Bağımsız", "Independent")}</option>
+                              ${devs.filter((o) => o.id !== d.id).map((o) => `<option value="${esc(o.id)}" ${d.parent_id === o.id ? "selected" : ""}>${esc(o.name)}</option>`).join("")}
                             </select>
                           </label>
-                          <label class="fld"><span>Enerji Sensörü</span>
+                          <label class="fld"><span>${this._t("Enerji Sensörü", "Energy Sensor")}</span>
                             <select class="inp" data-ek="energy_entity">
-                              <option value="">Yok</option>
+                              <option value="">${this._t("Yok", "None")}</option>
                               ${this._energyEntities().map((e) => `<option value="${esc(e.entity_id)}" ${d.energy_entity === e.entity_id ? "selected" : ""}>${esc(e.entity_id)}</option>`).join("")}
                             </select>
                           </label>
@@ -990,40 +1007,40 @@
                     `;
                   })
                   .join("")
-              : `<div class="mu">Henüz cihaz eklenmedi.</div>`
+              : `<div class="mu">${this._t("Henüz cihaz eklenmedi.", "No devices added yet.")}</div>`
           }
         </div>
 
         <div class="g2">
           <div class="panel">
             <div class="phd">
-              <span class="ptitle">Tarife &amp; Birim Fiyat</span>
-              <button class="btn sm" id="epdk-fill" title="Güncel Türkiye EPDK resmi fiyatlarını doldur">⚡ EPDK Güncel Fiyatlar</button>
+              <span class="ptitle">${this._t("Tarife & Birim Fiyat", "Tariff & Unit Price")}</span>
+              <button class="btn sm" id="epdk-fill" title="${this._t("Güncel Türkiye EPDK resmi fiyatlarını doldur", "Fill official Turkey EPDK rates")}">⚡ ${this._t("EPDK Güncel Fiyatlar", "EPDK Rates")}</button>
             </div>
             <label class="fld" style="margin-bottom:12px">
-              <span>Tarife Türü</span>
+              <span>${this._t("Tarife Türü", "Tariff Mode")}</span>
               <div class="seg">
-                <button type="button" data-tm="tiered" class="${t.mode === "tiered" ? "on" : ""}">Kademeli</button>
-                <button type="button" data-tm="single" class="${t.mode === "single" ? "on" : ""}">Tek Fiyat</button>
-                <button type="button" data-tm="tou" class="${t.mode === "tou" ? "on" : ""}">3 Zamanlı</button>
+                <button type="button" data-tm="tiered" class="${t.mode === "tiered" ? "on" : ""}">${this._t("Kademeli", "Tiered")}</button>
+                <button type="button" data-tm="single" class="${t.mode === "single" ? "on" : ""}">${this._t("Tek Fiyat", "Flat")}</button>
+                <button type="button" data-tm="tou" class="${t.mode === "tou" ? "on" : ""}">${this._t("3 Zamanlı", "Time-of-Use")}</button>
               </div>
             </label>
             <div class="g2">
-              <label class="fld"><span>Yıllık Sınır (kWh)</span><input class="inp" id="t-ann" type="number" step="100" value="${t.annual_limit_kwh ?? 3000}" /></label>
-              <label class="fld"><span>Yıl Başı Baz (kWh)</span><input class="inp" id="t-ytd" type="number" step="1" value="${t.ytd_base_kwh ?? 0}" /></label>
+              <label class="fld"><span>${this._t("Yıllık Sınır (kWh)", "Annual Limit (kWh)")}</span><input class="inp" id="t-ann" type="number" step="100" value="${t.annual_limit_kwh ?? 3000}" /></label>
+              <label class="fld"><span>${this._t("Yıl Başı Baz (kWh)", "YTD Base (kWh)")}</span><input class="inp" id="t-ytd" type="number" step="1" value="${t.ytd_base_kwh ?? 0}" /></label>
               ${
                 t.mode === "single"
-                  ? `<label class="fld"><span>Birim Fiyat (${esc(cur)})</span><input class="inp" id="t-s" type="number" step="0.01" value="${t.single_price ?? 3.24}" /></label>`
+                  ? `<label class="fld"><span>${this._t("Birim Fiyat", "Unit Price")} (${esc(cur)})</span><input class="inp" id="t-s" type="number" step="0.01" value="${t.single_price ?? 3.24}" /></label>`
                   : t.mode === "tou"
                   ? `
-                    <label class="fld"><span>Gündüz 06-17</span><input class="inp" id="t-d" type="number" step="0.01" value="${t.tou_day_price ?? 3.90}" /></label>
-                    <label class="fld"><span>Puant 17-22</span><input class="inp" id="t-p" type="number" step="0.01" value="${t.tou_peak_price ?? 5.80}" /></label>
-                    <label class="fld"><span>Gece 22-06</span><input class="inp" id="t-n" type="number" step="0.01" value="${t.tou_night_price ?? 2.40}" /></label>
+                    <label class="fld"><span>${this._t("Gündüz", "Day")} 06-17</span><input class="inp" id="t-d" type="number" step="0.01" value="${t.tou_day_price ?? 3.90}" /></label>
+                    <label class="fld"><span>${this._t("Puant", "Peak")} 17-22</span><input class="inp" id="t-p" type="number" step="0.01" value="${t.tou_peak_price ?? 5.80}" /></label>
+                    <label class="fld"><span>${this._t("Gece", "Night")} 22-06</span><input class="inp" id="t-n" type="number" step="0.01" value="${t.tou_night_price ?? 2.40}" /></label>
                   `
                   : `
-                    <label class="fld"><span>1. Kademe (${esc(cur)})</span><input class="inp" id="t-1" type="number" step="0.01" value="${t.tier1_price ?? 3.24}" /></label>
-                    <label class="fld"><span>2. Kademe (${esc(cur)})</span><input class="inp" id="t-2" type="number" step="0.01" value="${t.tier2_price ?? 4.88}" /></label>
-                    <label class="fld"><span>Günlük Sınır (kWh)</span><input class="inp" id="t-lim" type="number" step="0.5" value="${t.daily_limit_kwh ?? 8}" /></label>
+                    <label class="fld"><span>${this._t("1. Kademe", "Tier 1")} (${esc(cur)})</span><input class="inp" id="t-1" type="number" step="0.01" value="${t.tier1_price ?? 3.24}" /></label>
+                    <label class="fld"><span>${this._t("2. Kademe", "Tier 2")} (${esc(cur)})</span><input class="inp" id="t-2" type="number" step="0.01" value="${t.tier2_price ?? 4.88}" /></label>
+                    <label class="fld"><span>${this._t("Günlük Sınır (kWh)", "Daily Limit (kWh)")}</span><input class="inp" id="t-lim" type="number" step="0.5" value="${t.daily_limit_kwh ?? 8}" /></label>
                   `
               }
             </div>
@@ -1031,16 +1048,16 @@
 
           <div class="panel">
             <div class="phd">
-              <span class="ptitle">Faturalar (${(en.invoices || []).length})</span>
+              <span class="ptitle">${this._t("Faturalar", "Invoices")} (${(en.invoices || []).length})</span>
               <div class="row">
-                ${snap.avg_invoice_unit_price ? `<span class="pill grn">Ort: ${snap.avg_invoice_unit_price} ${esc(cur)}/kWh</span>` : ""}
-                <button class="btn pri sm" id="add-inv">+ Fatura Ekle</button>
+                ${snap.avg_invoice_unit_price ? `<span class="pill grn">${this._t("Ort", "Avg")}: ${snap.avg_invoice_unit_price} ${esc(cur)}/kWh</span>` : ""}
+                <button class="btn pri sm" id="add-inv">${this._t("+ Fatura Ekle", "+ Add Invoice")}</button>
               </div>
             </div>
             <div class="g3-fixed" style="margin-bottom:10px">
-              <label class="fld"><span>Dönem</span><input class="inp" id="inv-per" type="text" placeholder="2026-12" /></label>
+              <label class="fld"><span>${this._t("Dönem", "Period")}</span><input class="inp" id="inv-per" type="text" placeholder="2026-12" /></label>
               <label class="fld"><span>kWh</span><input class="inp" id="inv-kwh" type="number" placeholder="240" /></label>
-              <label class="fld"><span>Tutar (${esc(cur)})</span><input class="inp" id="inv-amt" type="number" step="0.01" placeholder="850" /></label>
+              <label class="fld"><span>${this._t("Tutar", "Amount")} (${esc(cur)})</span><input class="inp" id="inv-amt" type="number" step="0.01" placeholder="850" /></label>
             </div>
             <div style="margin-top:10px">
               ${(en.invoices || [])
@@ -1131,10 +1148,13 @@
       el.innerHTML = `
         <div class="panel">
           <div class="phd">
-            <span class="ptitle">${iconSvg("mdi:washing-machine", "mdi:washing-machine")}<span>Akıllı Makine Takibi</span></span>
-            <button class="btn pri sm" id="add-app">+ Makine Ekle</button>
+            <span class="ptitle">${iconSvg("mdi:washing-machine", "mdi:washing-machine")}<span>${this._t("Akıllı Makine Takibi", "Smart Appliance Tracking")}</span></span>
+            <button class="btn pri sm" id="add-app">${this._t("+ Makine Ekle", "+ Add Appliance")}</button>
           </div>
-          <div class="mu">Akıllı prizin gücünden makinenin başladığını ve bittiğini algılar; <code>sensor.&lt;ad&gt;_durumu</code> ve <code>button.&lt;ad&gt;_bosaltildi</code> üretir.</div>
+          <div class="mu">${this._t(
+            "Akıllı prizin gücünden makinenin başladığını ve bittiğini algılar; <code>sensor.&lt;ad&gt;_durumu</code> ve <code>button.&lt;ad&gt;_bosaltildi</code> üretir.",
+            "Automatically detects cycle start & finish from smart plug wattage; creates <code>sensor.&lt;name&gt;_durumu</code> and <code>button.&lt;name&gt;_bosaltildi</code>."
+          )}</div>
         </div>
         ${apps
           .map((a, idx) => {
@@ -1143,19 +1163,19 @@
               <div class="panel" data-app="${idx}">
                 <div class="phd">
                   <span class="row">
-                    <span class="ptitle">${esc(a.name || "Yeni Makine")}</span>
-                    <span class="pill ${rt.state === "done" ? "grn" : rt.state === "running" ? "ac" : ""}">${STATE_TR[rt.state] || rt.state}</span>
-                    <span class="mu">${rt.power} W${rt.state === "running" ? ` · ${rt.duration_min} dk` : ""}</span>
+                    <span class="ptitle">${esc(a.name || this._t("Yeni Makine", "New Appliance"))}</span>
+                    <span class="pill ${rt.state === "done" ? "grn" : rt.state === "running" ? "ac" : ""}">${this._isEn() ? rt.state : STATE_TR[rt.state] || rt.state}</span>
+                    <span class="mu">${rt.power} W${rt.state === "running" ? ` · ${rt.duration_min} ${this._t("dk", "min")}` : ""}</span>
                   </span>
                   <span class="row">
-                    ${rt.state === "done" ? `<button class="btn pri sm" data-emptied="${esc(a.id)}">Boşaltıldı</button>` : ""}
-                    <button class="btn sm" data-test-app="${idx}">Test Bildirimi</button>
-                    <button class="btn dan sm" data-del-app="${idx}">Sil</button>
+                    ${rt.state === "done" ? `<button class="btn pri sm" data-emptied="${esc(a.id)}">${this._t("Boşaltıldı", "Mark Emptied")}</button>` : ""}
+                    <button class="btn sm" data-test-app="${idx}">${this._t("Test Bildirimi", "Test Notify")}</button>
+                    <button class="btn dan sm" data-del-app="${idx}">${this._t("Sil", "Delete")}</button>
                   </span>
                 </div>
                 <div class="row" style="gap:18px;margin-bottom:14px">
-                  ${this._tgHtml("", "Takip aktif", a.enabled !== false, 'data-k="enabled"')}
-                  ${this._tgHtml("", "Bitince bildirim gönder", a.notify_enabled !== false, 'data-k="notify_enabled"')}
+                  ${this._tgHtml("", this._t("Takip aktif", "Tracking enabled"), a.enabled !== false, 'data-k="enabled"')}
+                  ${this._tgHtml("", this._t("Bitince bildirim gönder", "Notify when finished"), a.notify_enabled !== false, 'data-k="notify_enabled"')}
                 </div>
                 <div class="g4">
                   <label class="fld"><span>Ad</span><input class="inp" type="text" data-k="name" value="${esc(a.name)}" /></label>
@@ -1164,25 +1184,25 @@
                       ${Object.entries(presets).map(([k, p]) => `<option value="${k}" ${a.kind === k ? "selected" : ""}>${esc(p.label)}</option>`).join("")}
                     </select>
                   </label>
-                  <label class="fld"><span>Güç Sensörü (W)</span>
+                  <label class="fld"><span>${this._t("Güç Sensörü (W)", "Power Sensor (W)")}</span>
                     <select class="inp" data-k="power_entity">
                       <option value="">Seçin</option>
                       ${powers.map((p) => `<option value="${p.entity_id}" ${a.power_entity === p.entity_id ? "selected" : ""}>${esc(p.entity_id)}</option>`).join("")}
                     </select>
                   </label>
-                  <label class="fld"><span>Enerji Sensörü (kWh)</span>
+                  <label class="fld"><span>${this._t("Enerji Sensörü (kWh)", "Energy Sensor (kWh)")}</span>
                     <select class="inp" data-k="energy_entity">
                       <option value="">Yok</option>
                       ${energies.map((p) => `<option value="${p.entity_id}" ${a.energy_entity === p.entity_id ? "selected" : ""}>${esc(p.entity_id)}</option>`).join("")}
                     </select>
                   </label>
-                  <label class="fld"><span>Başlama (W)</span><input class="inp" type="number" data-k="start_w" value="${a.start_w ?? 50}" /></label>
-                  <label class="fld"><span>Başlama (dk)</span><input class="inp" type="number" step="0.5" data-k="start_min" value="${a.start_min ?? 2}" /></label>
-                  <label class="fld"><span>Bitiş (W)</span><input class="inp" type="number" data-k="end_w" value="${a.end_w ?? 12}" /></label>
-                  <label class="fld"><span>Bitiş (dk)</span><input class="inp" type="number" data-k="end_min" value="${a.end_min ?? 10}" /></label>
-                  <label class="fld"><span>Hatırlatma (saat)</span><input class="inp" type="number" step="0.5" data-k="remind_hours" value="${a.remind_hours ?? 1}" /></label>
+                  <label class="fld"><span>${this._t("Başlama (W)", "Start (W)")}</span><input class="inp" type="number" data-k="start_w" value="${a.start_w ?? 50}" /></label>
+                  <label class="fld"><span>${this._t("Başlama (dk)", "Start (min)")}</span><input class="inp" type="number" step="0.5" data-k="start_min" value="${a.start_min ?? 2}" /></label>
+                  <label class="fld"><span>${this._t("Bitiş (W)", "End (W)")}</span><input class="inp" type="number" data-k="end_w" value="${a.end_w ?? 12}" /></label>
+                  <label class="fld"><span>${this._t("Bitiş (dk)", "End (min)")}</span><input class="inp" type="number" data-k="end_min" value="${a.end_min ?? 10}" /></label>
+                  <label class="fld"><span>${this._t("Hatırlatma (saat)", "Reminder (hrs)")}</span><input class="inp" type="number" step="0.5" data-k="remind_hours" value="${a.remind_hours ?? 1}" /></label>
                 </div>
-                <div class="sec-lbl">Bildirim Cihazları</div>
+                <div class="sec-lbl">${this._t("Bildirim Cihazları", "Notify Devices")}</div>
                 ${this._chipPickerHtml(`app_not_${idx}`, notifies, a.notify_services || [])}
               </div>
             `;
@@ -1237,44 +1257,45 @@
       const c = cfg.combi;
       const climates = this._entities(["climate"]);
 
+      const dayNamesEn = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
       el.innerHTML = `
         <div class="panel">
           <div class="phd">
-            <span class="ptitle">${iconSvg("mdi:radiator", "mdi:radiator")}<span>Kombi Termostat &amp; Haftalık Zamanlama</span></span>
-            ${this._tgHtml("c-en", "Zamanlama aktif", Boolean(c.enabled))}
+            <span class="ptitle">${iconSvg("mdi:radiator", "mdi:radiator")}<span>${this._t("Kombi Termostat & Haftalık Zamanlama", "Boiler Thermostat & Weekly Schedule")}</span></span>
+            ${this._tgHtml("c-en", this._t("Zamanlama aktif", "Schedule enabled"), Boolean(c.enabled))}
           </div>
           <div class="g2" style="align-items:start">
             <div class="sub">
               <div class="g2" style="margin-bottom:12px">
-                <label class="fld"><span>Termostat</span>
+                <label class="fld"><span>${this._t("Termostat", "Thermostat")}</span>
                   <select class="inp" id="c-ent">
-                    <option value="">Seçin</option>
+                    <option value="">${this._t("Seçin", "Select")}</option>
                     ${climates.map((x) => `<option value="${x.entity_id}" ${c.climate_entity === x.entity_id ? "selected" : ""}>${esc(x.attributes.friendly_name || x.entity_id)}</option>`).join("")}
                   </select>
                 </label>
-                <label class="fld"><span>Saat Dışı / Ev Boş</span>
+                <label class="fld"><span>${this._t("Saat Dışı / Ev Boş", "Off-Hours / Away")}</span>
                   <div class="seg">
-                    <button type="button" data-ca="off" class="${c.away_mode === "off" ? "on" : ""}">Kapat</button>
-                    <button type="button" data-ca="eco" class="${c.away_mode === "eco" ? "on" : ""}">Eko Derece</button>
+                    <button type="button" data-ca="off" class="${c.away_mode === "off" ? "on" : ""}">${this._t("Kapat", "Turn Off")}</button>
+                    <button type="button" data-ca="eco" class="${c.away_mode === "eco" ? "on" : ""}">${this._t("Eko Derece", "Eco Temp")}</button>
                   </div>
                 </label>
-                <label class="fld"><span>Eko (°C)</span><input class="inp" id="c-eco" type="number" step="0.5" value="${c.eco_temp ?? 18}" /></label>
-                <label class="fld"><span>Konfor (°C)</span><input class="inp" id="c-comf" type="number" step="0.5" value="${c.comfort_temp ?? 22}" /></label>
+                <label class="fld"><span>${this._t("Eko (°C)", "Eco (°C)")}</span><input class="inp" id="c-eco" type="number" step="0.5" value="${c.eco_temp ?? 18}" /></label>
+                <label class="fld"><span>${this._t("Konfor (°C)", "Comfort (°C)")}</span><input class="inp" id="c-comf" type="number" step="0.5" value="${c.comfort_temp ?? 22}" /></label>
               </div>
-              ${this._tgHtml("c-pres", "Evde kimse yoksa Eko / Kapalı moda al", Boolean(c.use_presence))}
-              <div class="mu" style="margin-top:10px">00:00 bitiş saati gece yarısı (gün sonu) olarak çalışır; çalışma saatleri içinde elinle değiştirdiğin dereceye müdahale etmez.</div>
+              ${this._tgHtml("c-pres", this._t("Evde kimse yoksa Eko / Kapalı moda al", "Switch to Eco / Off when nobody is home"), Boolean(c.use_presence))}
+              <div class="mu" style="margin-top:10px">${this._t("00:00 bitiş saati gece yarısı (gün sonu) olarak çalışır; çalışma saatleri içinde elinle değiştirdiğin dereceye müdahale etmez.", "00:00 end time acts as midnight (end of day); manual temperature changes during active windows are respected.")}</div>
             </div>
             <div>
-              <div class="sec-lbl" style="margin-top:0">Haftalık Çalışma Saatleri</div>
+              <div class="sec-lbl" style="margin-top:0">${this._t("Haftalık Çalışma Saatleri", "Weekly Active Hours")}</div>
               ${DAYS.map(([dk, label]) => {
                 const blk = (c.schedule[dk] && c.schedule[dk][0]) || { start: "09:00", end: "00:00" };
                 const on = Boolean(c.schedule[dk] && c.schedule[dk].length);
                 return `
                   <div class="day-row">
-                    ${this._tgHtml("", label, on, `data-day-on="${dk}"`)}
+                    ${this._tgHtml("", this._isEn() ? dayNamesEn[dk] : label, on, `data-day-on="${dk}"`)}
                     <input class="inp" type="time" data-day-start="${dk}" value="${esc(blk.start)}" ${on ? "" : "disabled"} />
                     <input class="inp" type="time" data-day-end="${dk}" value="${esc(blk.end)}" ${on ? "" : "disabled"} />
-                    <span class="pill ${on ? "grn" : ""}" style="justify-content:center">${on ? "Açık" : "Kapalı"}</span>
+                    <span class="pill ${on ? "grn" : ""}" style="justify-content:center">${on ? this._t("Açık", "On") : this._t("Kapalı", "Off")}</span>
                   </div>`;
               }).join("")}
             </div>
@@ -1313,41 +1334,41 @@
       el.innerHTML = `
         <div class="panel">
           <div class="phd">
-            <span class="ptitle">${iconSvg("mdi:account-group", "mdi:account-group")}<span>Kişiler &amp; Evde / Dışarıda</span></span>
-            ${this._tgHtml("p-en", "Kişi otomasyonları aktif", Boolean(p.enabled))}
+            <span class="ptitle">${iconSvg("mdi:account-group", "mdi:account-group")}<span>${this._t("Kişiler & Evde / Dışarıda", "People & Home / Away")}</span></span>
+            ${this._tgHtml("p-en", this._t("Kişi otomasyonları aktif", "Presence automations enabled"), Boolean(p.enabled))}
           </div>
           <div class="row" style="gap:16px;margin-bottom:14px">
-            ${this._tgHtml("p-nl", "Evden çıkınca bildir", Boolean(p.notify_on_leave))}
-            ${this._tgHtml("p-na", "Eve gelince bildir", Boolean(p.notify_on_arrive))}
-            ${this._tgHtml("p-sun", "Sadece gün batımından sonra aç", Boolean(p.arrive_only_after_sunset))}
+            ${this._tgHtml("p-nl", this._t("Evden çıkınca bildir", "Notify on leave"), Boolean(p.notify_on_leave))}
+            ${this._tgHtml("p-na", this._t("Eve gelince bildir", "Notify on arrive"), Boolean(p.notify_on_arrive))}
+            ${this._tgHtml("p-sun", this._t("Sadece gün batımından sonra aç", "Only turn on after sunset"), Boolean(p.arrive_only_after_sunset))}
           </div>
           <div class="g2">
-            <div><div class="sec-lbl" style="margin-top:0">Kişiler</div>${this._chipPickerHtml("p_persons", personItems, p.persons)}</div>
-            <div><div class="sec-lbl" style="margin-top:0">Bildirim Cihazları</div>${this._chipPickerHtml("p_notify", notifyItems, p.notify_services)}</div>
-            <div><div class="sec-lbl">Evden Çıkınca Kapatılacaklar</div>${this._chipPickerHtml("p_off", devItems, p.leave_turn_off || [], "Cihaz ara...")}</div>
-            <div><div class="sec-lbl">Evden Çıkınca Açılacaklar (Kamera/Priz)</div>${this._chipPickerHtml("p_lon", devItems, p.leave_turn_on || [], "Cihaz ara...")}</div>
-            <div><div class="sec-lbl">Eve Gelince Açılacaklar</div>${this._chipPickerHtml("p_on", devItems, p.arrive_turn_on || [], "Cihaz ara...")}</div>
-            <div><div class="sec-lbl">Eve Gelince Kapatılacaklar</div>${this._chipPickerHtml("p_aoff", devItems, p.arrive_turn_off || [], "Cihaz ara...")}</div>
+            <div><div class="sec-lbl" style="margin-top:0">${this._t("Kişiler", "People")}</div>${this._chipPickerHtml("p_persons", personItems, p.persons)}</div>
+            <div><div class="sec-lbl" style="margin-top:0">${this._t("Bildirim Cihazları", "Notify Devices")}</div>${this._chipPickerHtml("p_notify", notifyItems, p.notify_services)}</div>
+            <div><div class="sec-lbl">${this._t("Evden Çıkınca Kapatılacaklar", "Turn Off When Leaving")}</div>${this._chipPickerHtml("p_off", devItems, p.leave_turn_off || [], this._t("Cihaz ara...", "Search device..."))}</div>
+            <div><div class="sec-lbl">${this._t("Evden Çıkınca Açılacaklar (Kamera/Priz)", "Turn On When Leaving (Camera/Plug)")}</div>${this._chipPickerHtml("p_lon", devItems, p.leave_turn_on || [], this._t("Cihaz ara...", "Search device..."))}</div>
+            <div><div class="sec-lbl">${this._t("Eve Gelince Açılacaklar", "Turn On When Arriving")}</div>${this._chipPickerHtml("p_on", devItems, p.arrive_turn_on || [], this._t("Cihaz ara...", "Search device..."))}</div>
+            <div><div class="sec-lbl">${this._t("Eve Gelince Kapatılacaklar", "Turn Off When Arriving")}</div>${this._chipPickerHtml("p_aoff", devItems, p.arrive_turn_off || [], this._t("Cihaz ara...", "Search device..."))}</div>
           </div>
           <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--ln)">
-            <div style="margin-bottom:8px">${this._tgHtml("p-door-en", "Ev boşken kapı açılırsa acil bildirim gönder", Boolean(p.door_alert_enabled))}</div>
+            <div style="margin-bottom:8px">${this._tgHtml("p-door-en", this._t("Ev boşken kapı açılırsa acil bildirim gönder", "Send critical alert if door opens while away"), Boolean(p.door_alert_enabled))}</div>
             ${this._chipPickerHtml("p_doors", doorItems, p.door_sensors)}
           </div>
         </div>
 
         <div class="panel">
           <div class="phd">
-            <span class="ptitle">${iconSvg("mdi:battery-charging", "mdi:battery")}<span>Otomatik Pil Takibi (${bats.length})</span></span>
-            <div class="row">${this._tgHtml("b-en", "Günlük bildirim aktif", Boolean(b.enabled))}<button class="btn sm" id="b-check">Şimdi Kontrol Et</button></div>
+            <span class="ptitle">${iconSvg("mdi:battery-charging", "mdi:battery")}<span>${this._t("Otomatik Pil Takibi", "Auto Battery Monitor")} (${bats.length})</span></span>
+            <div class="row">${this._tgHtml("b-en", this._t("Günlük bildirim aktif", "Daily alert enabled"), Boolean(b.enabled))}<button class="btn sm" id="b-check">${this._t("Şimdi Kontrol Et", "Check Now")}</button></div>
           </div>
           <div class="g3" style="margin-bottom:12px">
-            <label class="fld"><span>Düşük Pil Eşiği (%)</span><input class="inp" id="b-thr" type="number" min="5" max="80" value="${b.threshold ?? 20}" /></label>
-            <label class="fld"><span>Kontrol Saati</span><input class="inp" id="b-time" type="time" value="${esc(b.check_time || "10:00")}" /></label>
+            <label class="fld"><span>${this._t("Düşük Pil Eşiği (%)", "Low Battery Threshold (%)")}</span><input class="inp" id="b-thr" type="number" min="5" max="80" value="${b.threshold ?? 20}" /></label>
+            <label class="fld"><span>${this._t("Kontrol Saati", "Check Time")}</span><input class="inp" id="b-time" type="time" value="${esc(b.check_time || "10:00")}" /></label>
           </div>
-          <div class="sec-lbl">Pil Bildirim Cihazları</div>
+          <div class="sec-lbl">${this._t("Pil Bildirim Cihazları", "Battery Notify Devices")}</div>
           ${this._chipPickerHtml("b_notify", notifyItems, b.notify_services)}
-          <div class="sec-lbl">Canlı Pil Seviyeleri</div>
-          <div class="row">${bats.map((x) => `<span class="pill ${x.low ? "red" : "grn"}">${esc(x.name)}: %${x.level}</span>`).join("")}</div>
+          <div class="sec-lbl">${this._t("Canlı Pil Seviyeleri", "Live Battery Levels")}</div>
+          <div class="row">${bats.map((x) => `<span class="pill ${x.low ? "red" : "grn"}">${esc(x.name)}: ${this._isEn() ? `${x.level}%` : `%${x.level}`}</span>`).join("")}</div>
         </div>
       `;
 
@@ -1388,29 +1409,32 @@
       el.innerHTML = `
         <div class="panel">
           <div class="phd">
-            <span class="ptitle">${iconSvg("mdi:palette", "mdi:palette")}<span>Tek Tıkla Işık &amp; WLED Sahneleri</span></span>
-            <button class="btn pri sm" id="add-room">+ Yeni Oda Grubu</button>
+            <span class="ptitle">${iconSvg("mdi:palette", "mdi:palette")}<span>${this._t("Tek Tıkla Işık & WLED Sahneleri", "One-Click Light & WLED Scenes")}</span></span>
+            <button class="btn pri sm" id="add-room">${this._t("+ Yeni Oda Grubu", "+ New Room Group")}</button>
           </div>
-          <div class="mu">Işıklarını istediğin renk/parlaklığa getirip <strong>Anlık Durumu Kaydet</strong>'e bas; HA'da otomatik <code>select.&lt;oda&gt;_sahne</code> oluşur.</div>
+          <div class="mu">${this._t(
+            "Işıklarını istediğin renk/parlaklığa getirip <strong>Kaydet</strong>'e bas; HA'da otomatik <code>select.&lt;oda&gt;_sahne</code> oluşur.",
+            "Set your lights to your desired color/brightness and click <strong>Capture</strong>; creates <code>select.&lt;room&gt;_sahne</code> automatically in HA."
+          )}</div>
         </div>
         ${rooms
           .map(
             (r, idx) => `
           <div class="panel" data-room="${idx}">
             <div class="phd">
-              <span class="ptitle">${esc(r.name || "Oda")} <span class="pill ac">${(r.scenes || []).length} sahne</span></span>
-              <button class="btn dan sm" data-del-room="${idx}">Grubu Sil</button>
+              <span class="ptitle">${esc(r.name || this._t("Oda", "Room"))} <span class="pill ac">${(r.scenes || []).length} ${this._t("sahne", "scenes")}</span></span>
+              <button class="btn dan sm" data-del-room="${idx}">${this._t("Grubu Sil", "Delete Group")}</button>
             </div>
             <div class="g2" style="margin-bottom:10px">
-              <label class="fld"><span>Oda Adı</span><input class="inp" type="text" data-rk="name" value="${esc(r.name)}" /></label>
+              <label class="fld"><span>${this._t("Oda Adı", "Room Name")}</span><input class="inp" type="text" data-rk="name" value="${esc(r.name)}" /></label>
               <div style="display:flex;align-items:flex-end;gap:8px">
-                <input class="inp" type="text" placeholder="Yeni sahne adı (Sinema, Chinatown...)" data-sc-name="${idx}" />
-                <button class="btn pri" data-capture="${idx}">📸 Kaydet</button>
+                <input class="inp" type="text" placeholder="${this._t("Yeni sahne adı (Sinema, Chinatown...)", "New scene name (Cinema, Chill...)")}" data-sc-name="${idx}" />
+                <button class="btn pri" data-capture="${idx}">📸 ${this._t("Kaydet", "Capture")}</button>
               </div>
             </div>
-            <div class="sec-lbl">1. Odadaki Işıkların Rengini &amp; Parlaklığını Hızlıca Ayarla (Anlık Uygular)</div>
+            <div class="sec-lbl">${this._t("1. Odadaki Işıkların Rengini Hızlıca Ayarla (Anlık Uygular)", "1. Quick Color Preview (Applies Live)")}</div>
             <div class="row" style="margin-bottom:12px;background:var(--s2);padding:10px 12px;border-radius:12px;border:1px solid var(--ln)">
-              <span class="mu">Hızlı Renk:</span>
+              <span class="mu">${this._t("Hızlı Renk:", "Quick Color:")}</span>
               ${[
                 ["#FF4848", "255,72,72"],
                 ["#DE541E", "222,84,30"],
@@ -1422,14 +1446,14 @@
               ]
                 .map(
                   ([hx, rgb]) =>
-                    `<button type="button" data-qcol-room="${idx}" data-qrgb="${rgb}" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.22);background:${hx};cursor:pointer" title="Seçili ışıklara uygula"></button>`
+                    `<button type="button" data-qcol-room="${idx}" data-qrgb="${rgb}" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.22);background:${hx};cursor:pointer" title="${this._t("Seçili ışıklara uygula", "Apply to selected lights")}"></button>`
                 )
                 .join("")}
-              <input type="color" data-qpick-room="${idx}" value="#DE541E" style="width:32px;height:28px;border:none;background:none;cursor:pointer" title="Özel renk seç" />
-              <span class="mu" style="margin-left:auto">Sonra sağ üstten sahne adı yazıp <b>📸 Kaydet</b>'e bas</span>
+              <input type="color" data-qpick-room="${idx}" value="#DE541E" style="width:32px;height:28px;border:none;background:none;cursor:pointer" title="${this._t("Özel renk seç", "Pick custom color")}" />
+              <span class="mu" style="margin-left:auto">${this._t("Sonra sağ üstten sahne adı yazıp <b>📸 Kaydet</b>'e bas", "Then enter a name above and click <b>📸 Capture</b>")}</span>
             </div>
-            <div class="sec-lbl">2. Dahil Işıklar &amp; WLED Presetleri</div>
-            ${this._chipPickerHtml(`room_ent_${idx}`, lightItems, r.entities, "Işık veya WLED ara...")}
+            <div class="sec-lbl">${this._t("2. Dahil Işıklar & WLED Presetleri", "2. Included Lights & WLED Presets")}</div>
+            ${this._chipPickerHtml(`room_ent_${idx}`, lightItems, r.entities, this._t("Işık veya WLED ara...", "Search light or WLED..."))}
             ${
               (r.scenes || []).length
                 ? `<div class="sc-grid">
@@ -1438,18 +1462,18 @@
                         const dots = Object.values(s.states || {}).map((st) => (st.state === "off" ? "#334155" : st.rgb_color ? `rgb(${st.rgb_color[0]},${st.rgb_color[1]},${st.rgb_color[2]})` : "#22E6F5")).slice(0, 8);
                         return `
                           <div class="sc-card">
-                            <div class="row" style="justify-content:space-between"><strong>${esc(s.name)}</strong><span class="mu">${Object.keys(s.states || {}).length} cihaz</span></div>
+                            <div class="row" style="justify-content:space-between"><strong>${esc(s.name)}</strong><span class="mu">${Object.keys(s.states || {}).length} ${this._t("cihaz", "devices")}</span></div>
                             <div class="swatches">${dots.map((d) => `<span class="swatch" style="background:${d}"></span>`).join("")}</div>
                             <div class="row">
-                              <button class="btn pri sm" style="flex:1" data-act-room="${esc(r.id)}" data-act-scene="${esc(s.name)}">▶ Uygula</button>
-                              <button class="btn sm" data-recap-room="${idx}" data-recap-name="${esc(s.name)}" title="Güncelle">⟳</button>
-                              <button class="btn dan sm" data-del-sc-room="${idx}" data-del-sc-idx="${sidx}" title="Sil">✕</button>
+                              <button class="btn pri sm" style="flex:1" data-act-room="${esc(r.id)}" data-act-scene="${esc(s.name)}">▶ ${this._t("Uygula", "Apply")}</button>
+                              <button class="btn sm" data-recap-room="${idx}" data-recap-name="${esc(s.name)}" title="${this._t("Güncelle", "Update")}">⟳</button>
+                              <button class="btn dan sm" data-del-sc-room="${idx}" data-del-sc-idx="${sidx}" title="${this._t("Sil", "Delete")}">✕</button>
                             </div>
                           </div>`;
                       })
                       .join("")}
                   </div>`
-                : `<div class="mu" style="margin-top:10px">Henüz sahne yok.</div>`
+                : `<div class="mu" style="margin-top:10px">${this._t("Henüz sahne yok.", "No scenes yet.")}</div>`
             }
           </div>`
           )
