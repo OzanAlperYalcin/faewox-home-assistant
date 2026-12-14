@@ -3,7 +3,7 @@
   // Ensure frontend bundle (Clock/Weather + Light Tile + 1,751 colored icons) is always loaded even on cold /faewox-home loads
   if (!window.__FAEWOX_FRONTEND_LOADED && !document.querySelector('script[data-faewox-fe]')) {
     const s = document.createElement("script");
-    s.src = "/faewox_home/faewox-home-frontend.js?v=1.4.0";
+    s.src = "/faewox_home/faewox-home-frontend.js?v=2.0.0";
     s.dataset.faewoxFe = "1";
     s.onload = () => window.dispatchEvent(new CustomEvent("faewox-frontend-ready"));
     document.head.appendChild(s);
@@ -346,13 +346,15 @@
       const homeCount = persons.filter((p) => this._hass?.states[p]?.state === "home").length;
       const lowBats = (this._data.batteries || []).filter((b) => b.low).length;
 
+      const curLang = cfg.language === "en" || cfg.language === "tr" ? cfg.language : window.__FAEWOX_GET_LANG ? window.__FAEWOX_GET_LANG(this._hass) : "tr";
+      const isEn = curLang === "en";
       const tabs = [
-        ["energy", "Enerji", "mdi:lightning-bolt", `${en.total_power ?? 0} W`],
-        ["appliances", "Makineler", "mdi:washing-machine", doneCount ? `${doneCount} Bitti` : runningCount ? `${runningCount} Aktif` : `${apps.length}`],
-        ["combi", "Kombi", "mdi:radiator", combiSt ? `${combiSt.attributes.current_temperature ?? "—"}°` : "—"],
-        ["presence", "Kişiler & Piller", "mdi:account-group", lowBats ? `⚠ ${lowBats}` : `${homeCount}/${persons.length}`],
-        ["scenes", "Sahneler", "mdi:palette", `${(cfg.rooms || []).reduce((a, r) => a + (r.scenes || []).length, 0)}`],
-        ["cards", "Kartlar & İkonlar", "mdi:lightbulb", "1.751"],
+        ["energy", isEn ? "Energy" : "Enerji", "mdi:lightning-bolt", `${en.total_power ?? 0} W`],
+        ["appliances", isEn ? "Appliances" : "Makineler", "mdi:washing-machine", doneCount ? `${doneCount} ${isEn ? "Done" : "Bitti"}` : runningCount ? `${runningCount} ${isEn ? "Active" : "Aktif"}` : `${apps.length}`],
+        ["combi", isEn ? "Boiler / HVAC" : "Kombi", "mdi:radiator", combiSt ? `${combiSt.attributes.current_temperature ?? "—"}°` : "—"],
+        ["presence", isEn ? "People & Battery" : "Kişiler & Piller", "mdi:account-group", lowBats ? `⚠ ${lowBats}` : `${homeCount}/${persons.length}`],
+        ["scenes", isEn ? "Scenes" : "Sahneler", "mdi:palette", `${(cfg.rooms || []).reduce((a, r) => a + (r.scenes || []).length, 0)}`],
+        ["cards", isEn ? "Cards & Icons" : "Kartlar & İkonlar", "mdi:lightbulb", "1.751"],
       ];
 
       this.shadowRoot.innerHTML = `
@@ -548,8 +550,12 @@
             <h1>Faewox Home</h1>
             <span class="badge">v${esc(this._data.version)}</span>
             <span class="grow"></span>
-            <button class="btn" id="btn-reload">Yenile</button>
-            <button class="btn pri" id="btn-save">Kaydet</button>
+            <div class="seg" style="width:auto;min-width:96px">
+              <button type="button" data-lang="tr" class="${!isEn ? "on" : ""}">TR</button>
+              <button type="button" data-lang="en" class="${isEn ? "on" : ""}">EN</button>
+            </div>
+            <button class="btn" id="btn-reload">${isEn ? "Refresh" : "Yenile"}</button>
+            <button class="btn pri" id="btn-save">${isEn ? "Save" : "Kaydet"}</button>
           </div>
 
           <div class="rblock">
@@ -577,6 +583,15 @@
       this.shadowRoot.querySelectorAll(".rb").forEach((b) => {
         b.onclick = () => {
           this._tab = b.dataset.tab;
+          this._render();
+        };
+      });
+      this.shadowRoot.querySelectorAll("[data-lang]").forEach((b) => {
+        b.onclick = () => {
+          const lang = b.dataset.lang;
+          cfg.language = lang;
+          if (window.__FAEWOX_SET_LANG) window.__FAEWOX_SET_LANG(lang);
+          this._markDirty();
           this._render();
         };
       });
@@ -646,18 +661,17 @@
       const isClock = this._studioMode === "clock";
 
       el.innerHTML = `
-        <div class="panel" style="padding:10px 14px">
-          <div class="row" style="justify-content:space-between">
-            <span class="ptitle">${iconSvg("mdi:lightbulb", "mdi:lightbulb")}<span>Kart Stüdyosu (Evim Panosu İçin)</span></span>
-            <div class="seg" style="width:auto">
-              <button type="button" data-sm="clock" class="${isClock ? "on" : ""}">Saat &amp; Hava Durumu</button>
-              <button type="button" data-sm="light" class="${!isClock ? "on" : ""}">Işık Karosu &amp; Pencere</button>
+        <div class="panel" style="padding:12px 16px">
+          <div class="row" style="justify-content:space-between;align-items:center">
+            <div>
+              <span class="ptitle">${iconSvg("mdi:lightbulb", "mdi:lightbulb")}<span>Kart Kataloğu &amp; İkon Stüdyosu</span></span>
+              <div class="mu" style="margin-top:4px">Tüm Faewox kartları (Akıllı Karo · Kombi · Enerji · Sistem Hub · Stor Perde · Kişi · Sahne Seçici · Mobil Alt Menü) artık doğrudan Home Assistant <strong>Kart Ekle / Düzenle</strong> ekranından tam görsel editörle özelleştirilebilir.</div>
             </div>
           </div>
         </div>
 
         ${
-          isClock
+          true
             ? `
               <div class="studio">
                 <div class="panel">

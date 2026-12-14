@@ -874,19 +874,138 @@
   window.__FAEWOX_OPEN_LIGHT_POPUP = openLightPopup;
 
   // =========================================================================
-  // Universal Smart Tile Card (`custom:faewox-light-tile-card`) + Visual Editor
-  // Supports: light, washer (spinning drum + W), climate (°C + mode), energy (W + ₺), navigate (#popup)
+  // Bilingual i18n Engine (TR / EN) + Shared Accordion & Chip Builder Helpers
   // =========================================================================
-  function relTimeTr(iso) {
-    if (!iso) return "";
-    const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
-    if (diff < 60) return "az önce";
-    const m = Math.floor(diff / 60);
-    if (m < 60) return `${m} dk önce`;
-    const h = Math.floor(m / 60);
-    if (h < 24) return `${h} sa önce`;
-    return `${Math.floor(h / 24)} gün önce`;
+  function getLang(hass) {
+    try {
+      const saved = localStorage.getItem("faewox_lang");
+      if (saved === "tr" || saved === "en") return saved;
+    } catch (_) {}
+    const hl = String(hass?.language || "").toLowerCase();
+    return hl.startsWith("en") ? "en" : "tr";
   }
+
+  function L(tr, en, hass) {
+    return getLang(hass) === "en" ? en : tr;
+  }
+
+  window.__FAEWOX_GET_LANG = getLang;
+  window.__FAEWOX_SET_LANG = (lang) => {
+    try {
+      if (lang === "auto") localStorage.removeItem("faewox_lang");
+      else localStorage.setItem("faewox_lang", lang);
+    } catch (_) {}
+    window.dispatchEvent(new CustomEvent("faewox-lang-changed", { detail: { lang } }));
+  };
+
+  function relTimeTr(iso, hass) {
+    if (!iso) return "";
+    const en = getLang(hass) === "en";
+    const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+    if (diff < 60) return en ? "just now" : "az önce";
+    const m = Math.floor(diff / 60);
+    if (m < 60) return en ? `${m}m ago` : `${m} dk önce`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return en ? `${h}h ago` : `${h} sa önce`;
+    const d = Math.floor(h / 24);
+    return en ? `${d}d ago` : `${d} gün önce`;
+  }
+
+  const ACCORDION_CSS = `
+    .wrap { display: grid; gap: 10px; padding: 6px 0; font-family: inherit; color: var(--primary-text-color, #ECEDEE); }
+    details.acc {
+      background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.09);
+      border-radius: 14px; overflow: visible;
+    }
+    details.acc summary {
+      list-style: none; cursor: pointer; padding: 11px 13px; display: flex; align-items: center; justify-content: space-between;
+      font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #DE541E; user-select: none;
+    }
+    details.acc summary::-webkit-details-marker { display: none; }
+    details.acc summary::after { content: "▾"; font-size: 13px; color: #8B919A; transition: transform .15s; }
+    details.acc[open] summary::after { transform: rotate(180deg); color: #DE541E; }
+    .acc-body { padding: 0 13px 13px; display: grid; gap: 10px; border-top: 1px solid rgba(255,255,255,.06); padding-top: 11px; }
+    .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    label.fld { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
+    select, input[type="text"], input[type="number"] {
+      height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14);
+      background: var(--card-background-color, #18191D); color: var(--primary-text-color, #fff); font-size: 13px; width: 100%; box-sizing: border-box;
+    }
+    .row { display: flex; align-items: center; gap: 8px; }
+    .pv { width: 36px; height: 36px; border-radius: 10px; background: #18191D; border: 1px solid rgba(255,255,255,.12); display: grid; place-items: center; flex: none; }
+    .pv svg { width: 22px; height: 22px; display: block; }
+    input[type="color"] { width: 42px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; padding: 3px; cursor: pointer; flex: none; }
+    .chk { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; color: var(--primary-text-color, #ECEDEE); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 9px;
+      background: rgba(222,84,30,.15); border: 1px solid rgba(222,84,30,.38); font-size: 11.5px; font-weight: 600; color: #ECEDEE;
+    }
+    .chip button { background: none; border: none; color: #F87171; cursor: pointer; font-weight: 800; padding: 0; font-size: 13px; line-height: 1; }
+    .sub-box { background: rgba(0,0,0,.22); border: 1px solid rgba(255,255,255,.08); border-radius: 12px; padding: 10px; display: grid; gap: 8px; }
+    .sub-hd { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; font-weight: 700; color: #D8DCE2; }
+    .btn-sm {
+      height: 30px; padding: 0 11px; border-radius: 9px; border: 1px solid rgba(255,255,255,.14);
+      background: #1B1D22; color: #ECEDEE; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .btn-sm.pri { background: rgba(222,84,30,.2); border-color: rgba(222,84,30,.55); color: #DE541E; }
+    .btn-sm.del { background: rgba(239,68,68,.14); border-color: rgba(239,68,68,.4); color: #F87171; height: 24px; padding: 0 8px; font-size: 11px; }
+    .hint { font-size: 11px; color: #8B919A; line-height: 1.4; }
+  `;
+
+  function renderChipSelectorHtml(idPrefix, label, selectedList, optionsMap, addPlaceholder) {
+    const sel = Array.isArray(selectedList) ? selectedList : [];
+    const available = Object.entries(optionsMap).filter(([k]) => !sel.includes(k));
+    return `
+      <label class="fld">${label}
+        <div class="chips">
+          ${
+            sel.length
+              ? sel
+                  .map(
+                    (k) =>
+                      `<span class="chip">${optionsMap[k] || k}<button type="button" data-rm-${idPrefix}="${k}">×</button></span>`
+                  )
+                  .join("")
+              : `<span class="hint">—</span>`
+          }
+        </div>
+        ${
+          available.length
+            ? `<select id="add_${idPrefix}">
+                <option value="">${addPlaceholder}</option>
+                ${available.map(([k, lbl]) => `<option value="${k}">${lbl}</option>`).join("")}
+              </select>`
+            : ""
+        }
+      </label>
+    `;
+  }
+
+  function bindChipSelector(root, idPrefix, getList, onChange) {
+    const addEl = root.getElementById(`add_${idPrefix}`);
+    if (addEl) {
+      addEl.onchange = (e) => {
+        const val = e.target.value;
+        if (!val) return;
+        const cur = Array.isArray(getList()) ? [...getList()] : [];
+        if (!cur.includes(val)) cur.push(val);
+        onChange(cur);
+      };
+    }
+    root.querySelectorAll(`[data-rm-${idPrefix}]`).forEach((btn) => {
+      btn.onclick = () => {
+        const rmKey = btn.getAttribute(`data-rm-${idPrefix}`);
+        const cur = Array.isArray(getList()) ? getList().filter((x) => x !== rmKey) : [];
+        onChange(cur);
+      };
+    });
+  }
+
+  // =========================================================================
+  // Universal Smart Tile Card (`custom:faewox-light-tile-card`) + Accordion Editor
+  // 3 Clean Modes: light (Işık) | button (Buton: Pop-up/Kapı/Priz/Pil) | appliance (Beyaz Eşya)
+  // =========================================================================
 
   class FaewoxLightTileCard extends HTMLElement {
     constructor() {
@@ -970,12 +1089,17 @@
 
     _detectMode() {
       const cfg = this._config;
-      if (cfg.mode && cfg.mode !== "auto") return cfg.mode;
+      if (cfg.mode && cfg.mode !== "auto") {
+        if (cfg.mode === "washer") return "appliance";
+        if (cfg.mode === "navigate") return "button";
+        return cfg.mode;
+      }
       const eid = cfg.entity || "";
-      if (cfg.tap_action === "navigate" && !eid) return "navigate";
+      if (cfg.tap_action === "navigate" && !eid) return "button";
       if (eid.startsWith("climate.")) return "climate";
-      if (eid.includes("camasir") || eid.includes("bulasik") || eid.includes("washer") || eid.includes("_durumu")) return "washer";
+      if (eid.includes("camasir") || eid.includes("bulasik") || eid.includes("washer") || eid.includes("_durumu")) return "appliance";
       if (cfg.cost_entity || eid.includes("ev_gucu") || eid.includes("_power")) return "energy";
+      if (eid.startsWith("binary_sensor.") || eid.includes("pil") || Array.isArray(cfg.count_entities)) return "button";
       return "light";
     }
 
@@ -1020,9 +1144,10 @@
     _render() {
       const cfg = this._config || {};
       const mode = this._detectMode();
+      const en = getLang(this._hass) === "en";
       const st = this._hass && cfg.entity ? this._hass.states[cfg.entity] : null;
       const attrs = (st && st.attributes) || {};
-      const name = cfg.name || attrs.friendly_name || cfg.entity || "Karo";
+      const name = cfg.name || attrs.friendly_name || cfg.entity || (en ? "Tile" : "Karo");
 
       let active = false;
       let statusText = "";
@@ -1030,28 +1155,43 @@
       let bgCol = "#18191D";
       let spin = false;
       let badgeHtml = "";
+      const hasCustomStates = Array.isArray(cfg.display_states);
+      const dispStates = hasCustomStates ? cfg.display_states : null;
+      const pSt = cfg.power_entity && this._hass ? this._hass.states[cfg.power_entity] : null;
+      const watts = pSt && !Number.isNaN(Number(pSt.state)) ? Math.round(Number(pSt.state)) : Math.round(Number(attrs.power_w || 0));
+      const rt = st?.last_changed ? relTimeTr(st.last_changed, this._hass) : "";
 
-      if (mode === "washer") {
+      if (mode === "appliance") {
         const state = st ? st.state : "idle";
-        const pSt = cfg.power_entity && this._hass ? this._hass.states[cfg.power_entity] : null;
-        const watts = pSt && !Number.isNaN(Number(pSt.state)) ? Math.round(Number(pSt.state)) : Math.round(Number(attrs.power_w || 0));
+        const stateLbl =
+          state === "running"
+            ? en ? "Running" : "Çalışıyor"
+            : state === "done"
+            ? en ? "Done · Empty" : "Bitti · Boşalt"
+            : en ? "Idle" : "Boş";
         if (state === "running") {
           active = true;
           spin = true;
           borderCol = "rgba(34,230,245,0.65)";
           bgCol = "rgba(34,230,245,0.10)";
-          statusText = `${watts} W${attrs.duration_min ? ` · ${attrs.duration_min} dk` : ""}`;
-          badgeHtml = `<span class="bdg run">Çalışıyor</span>`;
+          badgeHtml = `<span class="bdg run">${en ? "Running" : "Çalışıyor"}</span>`;
         } else if (state === "done") {
           active = true;
           borderCol = "rgba(45,212,167,0.65)";
           bgCol = "rgba(45,212,167,0.11)";
-          statusText = "Bitti · Boşalt";
-          badgeHtml = `<span class="bdg done">Bitti</span>`;
+          badgeHtml = `<span class="bdg done">${en ? "Done" : "Bitti"}</span>`;
         } else {
           active = false;
-          statusText = `Boş · ${watts} W`;
         }
+        const list = dispStates || (state === "running" ? ["power", "duration"] : state === "done" ? ["state"] : ["state", "power"]);
+        const parts = [];
+        for (const k of list) {
+          if (k === "state") parts.push(stateLbl);
+          else if (k === "power") parts.push(`${watts} W`);
+          else if (k === "duration" && attrs.duration_min) parts.push(`${attrs.duration_min} ${en ? "min" : "dk"}`);
+          else if (k === "last_changed" && rt) parts.push(rt);
+        }
+        statusText = parts.join(" · ");
       } else if (mode === "climate") {
         const hvac = st ? st.state : "off";
         const heating = hvac === "heat" || attrs.hvac_action === "heating";
@@ -1068,7 +1208,7 @@
         const curStr = curT != null ? `${Number(curT).toFixed(1).replace(".", ",")}°` : "—";
         const tgtStr = tgtT != null ? `${Number(tgtT).toFixed(0)}°` : "";
         statusText = `${curStr}${tgtStr ? ` → ${tgtStr}` : ""}`;
-        badgeHtml = `<span class="bdg ${heating ? "heat" : ""}">${hvac === "heat" ? "Isıtıyor" : hvac === "off" ? "Kapalı" : hvac}</span>`;
+        badgeHtml = `<span class="bdg ${heating ? "heat" : ""}">${hvac === "heat" ? (en ? "Heating" : "Isıtıyor") : hvac === "off" ? (en ? "Off" : "Kapalı") : hvac}</span>`;
       } else if (mode === "energy") {
         const w = st && !Number.isNaN(Number(st.state)) ? Math.round(Number(st.state)) : 0;
         const cSt = cfg.cost_entity && this._hass ? this._hass.states[cfg.cost_entity] : null;
@@ -1078,47 +1218,78 @@
         borderCol = "rgba(34,230,245,0.45)";
         bgCol = "linear-gradient(145deg, rgba(34,230,245,0.10), rgba(217,70,239,0.08))";
         statusText = `${w} W${cost != null ? ` · ${cost} ${unit}` : ""}`;
-      } else if (mode === "navigate") {
+      } else if (mode === "button") {
         active = true;
         borderCol = "rgba(255,255,255,0.10)";
         bgCol = "#18191D";
-        if (Array.isArray(cfg.count_entities) && cfg.count_entities.length && this._hass) {
-          const total = cfg.count_entities.length;
-          const onCount = cfg.count_entities.filter((eid) => this._hass.states[eid]?.state === "on").length;
-          const offCount = total - onCount;
+        const hasCnt = Array.isArray(cfg.count_entities) && cfg.count_entities.length && this._hass;
+        const total = hasCnt ? cfg.count_entities.length : 0;
+        const onCount = hasCnt
+          ? cfg.count_entities.filter((eid) => {
+              const s = this._hass.states[eid]?.state;
+              return s === "on" || s === "open" || s === "home";
+            }).length
+          : 0;
+        const offCount = total - onCount;
+        const isBat = st && !Number.isNaN(Number(st.state)) && String(cfg.entity || "").includes("pil");
+        const lowNum = isBat ? Number(st.state) : 0;
+        const isBin = Boolean(st && String(cfg.entity || "").startsWith("binary_sensor."));
+        const isOpen = st && (st.state === "on" || st.state === "open" || st.state === "home");
+
+        if (hasCnt) {
           active = onCount > 0;
           borderCol = onCount > 0 ? "rgba(16,185,129,0.52)" : "rgba(255,255,255,0.10)";
           bgCol = onCount > 0 ? "rgba(16,185,129,0.09)" : "#18191D";
-          statusText = `${onCount} Açık · ${offCount} Kapalı`;
           badgeHtml = `<span class="bdg ${onCount > 0 ? "done" : ""}">${onCount}/${total}</span>`;
-        } else if (st && st.state !== "unknown" && st.state !== "unavailable") {
-          const lowNum = Number(st.state);
-          if (!Number.isNaN(lowNum) && cfg.entity.includes("pil")) {
-            borderCol = "rgba(45,212,167,0.48)";
-            bgCol = "rgba(45,212,167,0.08)";
-            statusText = lowNum > 0 ? `${lowNum} Düşük` : "Tümü İyi";
-            if (lowNum > 0) {
-              badgeHtml = `<span class="bdg warn">⚠ ${lowNum}</span>`;
-            }
-          } else if (cfg.entity.startsWith("binary_sensor.")) {
-            const isOpen = st.state === "on";
-            active = isOpen;
-            borderCol = isOpen ? "rgba(249,115,22,0.65)" : "rgba(45,212,167,0.32)";
-            bgCol = isOpen ? "rgba(249,115,22,0.11)" : "#18191D";
-            const rt = relTimeTr(st.last_changed);
-            statusText = `${isOpen ? "Açık" : "Kapalı"}${rt ? ` · ${rt}` : ""}`;
-            if (cfg.secondary_entity && this._hass?.states[cfg.secondary_entity]) {
-              const secOn = this._hass.states[cfg.secondary_entity].state === "on";
-              const secIc = cfg.secondary_icon || "mdi:motion-sensor";
-              const secOffIc = secIc.endsWith("-off") ? secIc : secIc + "-off";
-              badgeHtml = `<span class="bdg-ic ${secOn ? "motion-on" : ""}" title="${secOn ? "Aktif" : "Pasif"}"><ha-icon icon="${secOn ? secIc : secOffIc}" style="--mdc-icon-size:15px"></ha-icon></span>`;
-            }
-          } else {
-            statusText = st.state === "on" ? "Açık" : st.state === "off" ? "Kapalı" : st.state;
-          }
-        } else {
-          statusText = "Aç";
+        } else if (isBat) {
+          borderCol = "rgba(45,212,167,0.48)";
+          bgCol = "rgba(45,212,167,0.08)";
+          if (lowNum > 0) badgeHtml = `<span class="bdg warn">⚠ ${lowNum}</span>`;
+        } else if (isBin) {
+          active = Boolean(isOpen);
+          borderCol = isOpen ? "rgba(249,115,22,0.65)" : "rgba(45,212,167,0.32)";
+          bgCol = isOpen ? "rgba(249,115,22,0.11)" : "#18191D";
+        } else if (st) {
+          active = Boolean(isOpen || st.state !== "off");
         }
+
+        const defaultList = hasCnt
+          ? ["count"]
+          : isBat
+          ? ["low_battery"]
+          : isBin
+          ? ["state", "last_changed"]
+          : st
+          ? ["state"]
+          : [];
+        const list = dispStates || defaultList;
+        const parts = [];
+        for (const k of list) {
+          if (k === "count" && hasCnt) {
+            parts.push(en ? `${onCount} On · ${offCount} Off` : `${onCount} Açık · ${offCount} Kapalı`);
+          } else if (k === "low_battery" && isBat) {
+            parts.push(lowNum > 0 ? (en ? `${lowNum} Low` : `${lowNum} Düşük`) : en ? "All Good" : "Tümü İyi");
+          } else if (k === "state" && st && st.state !== "unknown" && st.state !== "unavailable") {
+            const s = st.state;
+            parts.push(
+              s === "on" || s === "open"
+                ? en ? "Open" : "Açık"
+                : s === "off" || s === "closed"
+                ? en ? "Closed" : "Kapalı"
+                : s
+            );
+          } else if (k === "last_changed" && rt) {
+            parts.push(rt);
+          } else if (k === "power") {
+            parts.push(`${watts} W`);
+          } else if (k === "cost" && cfg.cost_entity && this._hass?.states[cfg.cost_entity]) {
+            const cSt = this._hass.states[cfg.cost_entity];
+            if (!Number.isNaN(Number(cSt.state))) {
+              parts.push(`${Number(cSt.state).toFixed(2).replace(".", ",")} ${cSt.attributes?.unit_of_measurement || "₺"}`);
+            }
+          }
+        }
+        statusText = parts.length ? parts.join(" · ") : !hasCustomStates && !st ? (en ? "Open" : "Aç") : "";
       } else {
         // light / switch / cover
         active = Boolean(st && (st.state === "on" || st.state === "open"));
@@ -1126,7 +1297,25 @@
         const rgb = active && Array.isArray(attrs.rgb_color) ? attrs.rgb_color : [34, 230, 245];
         borderCol = active ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.52)` : "rgba(255,255,255,0.07)";
         bgCol = active ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.11)` : "#18191D";
-        statusText = active ? (briPct != null ? `%${briPct}` : "Açık") : "Kapalı";
+        const list = dispStates || ["brightness", "state"];
+        const parts = [];
+        for (const k of list) {
+          if (k === "brightness" && active && briPct != null) {
+            parts.push(en ? `${briPct}%` : `%${briPct}`);
+          } else if (k === "state") {
+            if (!(active && list.includes("brightness") && briPct != null && !hasCustomStates)) {
+              parts.push(active ? (en ? "On" : "Açık") : en ? "Off" : "Kapalı");
+            }
+          } else if (k === "color" && active) {
+            if (Array.isArray(attrs.rgb_color)) parts.push(rgbToHex(attrs.rgb_color[0], attrs.rgb_color[1], attrs.rgb_color[2]).toUpperCase());
+            else if (attrs.color_temp_kelvin) parts.push(`${attrs.color_temp_kelvin}K`);
+          } else if (k === "last_changed" && rt) {
+            parts.push(rt);
+          } else if (k === "power" && cfg.power_entity) {
+            parts.push(`${watts} W`);
+          }
+        }
+        statusText = parts.join(" · ");
       }
 
       const bMode = cfg.badge_mode || "auto";
@@ -1271,180 +1460,265 @@
 
     _render() {
       const c = this._config || {};
+      const en = getLang(this._hass) === "en";
       const allEnts = this._hass ? Object.keys(this._hass.states).sort() : [];
-      const mode = c.mode || "auto";
+      const rawMode = c.mode || "auto";
+      const normMode = rawMode === "washer" ? "appliance" : rawMode === "navigate" ? "button" : rawMode;
+      const effMode =
+        normMode !== "auto"
+          ? normMode
+          : String(c.entity || "").includes("camasir") || String(c.entity || "").includes("bulasik") || String(c.entity || "").includes("_durumu")
+          ? "appliance"
+          : String(c.entity || "").startsWith("binary_sensor.") || String(c.entity || "").includes("pil") || Array.isArray(c.count_entities) || c.tap_action === "navigate"
+          ? "button"
+          : "light";
+
       const tap = c.tap_action || "toggle";
       const hold = c.hold_action || "popup";
+      const bMode = c.badge_mode || "auto";
       const icPrev = resolveSvg(c.icon || "faewox:lightbulb");
 
+      const stateOptionsByMode = {
+        light: {
+          brightness: en ? "Brightness (%)" : "Parlaklık (%)",
+          state: en ? "State (On / Off)" : "Durum (Açık / Kapalı)",
+          color: en ? "Color / Kelvin" : "Renk / Kelvin",
+          last_changed: en ? "Last Changed (5m ago)" : "Son Değişim (5 dk önce)",
+          power: en ? "Power (W)" : "Güç (W)",
+        },
+        button: {
+          state: en ? "State (Open / Closed / Value)" : "Durum (Açık / Kapalı / Değer)",
+          last_changed: en ? "Last Changed (5m ago)" : "Son Değişim (5 dk önce)",
+          count: en ? "On / Off Counter (6 On · 0 Off)" : "Açık / Kapalı Sayacı (6 Açık · 0 Kapalı)",
+          low_battery: en ? "Low Battery Summary" : "Düşük Pil Özeti (1 Düşük / Tümü İyi)",
+          power: en ? "Power (W)" : "Güç (W)",
+          cost: en ? "Daily Cost (₺)" : "Günlük Maliyet (₺)",
+        },
+        appliance: {
+          state: en ? "Status (Running / Done / Idle)" : "Durum (Çalışıyor / Bitti / Boş)",
+          power: en ? "Power (W)" : "Güç (W)",
+          duration: en ? "Elapsed Duration (min)" : "Çalışma Süresi (dk)",
+          last_changed: en ? "Last Changed" : "Son Değişim",
+        },
+      };
+      const curStateOpts = stateOptionsByMode[effMode] || stateOptionsByMode.button;
+      const defaultStates =
+        effMode === "appliance"
+          ? ["state", "power", "duration"]
+          : effMode === "light"
+          ? ["brightness", "state"]
+          : Array.isArray(c.count_entities) && c.count_entities.length
+          ? ["count"]
+          : String(c.entity || "").includes("pil")
+          ? ["low_battery"]
+          : String(c.entity || "").startsWith("binary_sensor.")
+          ? ["state", "last_changed"]
+          : ["state"];
+      const selStates = Array.isArray(c.display_states) ? c.display_states : defaultStates;
+
       this.shadowRoot.innerHTML = `
-        <style>
-          .wrap { display: grid; gap: 14px; padding: 8px 0; font-family: inherit; color: var(--primary-text-color, #ECEDEE); }
-          .sec { background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); border-radius: 14px; padding: 12px; display: grid; gap: 10px; }
-          .sttl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: #DE541E; }
-          .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-          label.fld { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
-          select, input[type="text"] {
-            height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14);
-            background: var(--card-background-color, #18191D); color: var(--primary-text-color, #fff); font-size: 13px; width: 100%; box-sizing: border-box;
-          }
-          .ic-row { display: flex; align-items: center; gap: 8px; }
-          .ic-pv { width: 36px; height: 36px; border-radius: 10px; background: #18191D; border: 1px solid rgba(255,255,255,.12); display: grid; place-items: center; flex: none; }
-          .ic-pv svg { width: 22px; height: 22px; display: block; }
-          .col-row { display: flex; align-items: center; gap: 8px; }
-          input[type="color"] { width: 42px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; padding: 3px; cursor: pointer; }
-        </style>
+        <style>${ACCORDION_CSS}</style>
         <div class="wrap">
-          <div class="sec">
-            <div class="sttl">1. Temel Görünüm</div>
-            <div class="g2">
-              <label class="fld">Varlık (Entity)
-                <select id="entity">
-                  <option value="">Yok (Sadece Pop-up)</option>
-                  ${allEnts.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}
-                </select>
-              </label>
-              <label class="fld">Kart Modu
-                <select id="mode">
-                  <option value="auto" ${mode === "auto" ? "selected" : ""}>Otomatik</option>
-                  <option value="light" ${mode === "light" ? "selected" : ""}>Işık / Anahtar</option>
-                  <option value="washer" ${mode === "washer" ? "selected" : ""}>Çamaşır / Bulaşık (Dönen Tambur)</option>
-                  <option value="climate" ${mode === "climate" ? "selected" : ""}>Kombi / Termostat</option>
-                  <option value="energy" ${mode === "energy" ? "selected" : ""}>Enerji (W + ₺)</option>
-                  <option value="navigate" ${mode === "navigate" ? "selected" : ""}>Pop-up / Kapı / Pil / Priz</option>
-                </select>
-              </label>
-            </div>
-            <div class="g2">
-              <label class="fld">Başlık Adı<input id="name" type="text" value="${c.name || ""}" placeholder="Otomatik" /></label>
-              <label class="fld">Özel Vurgu Rengi (boş = otomatik)
-                <div class="col-row">
-                  <input id="accent_color_pick" type="color" value="${c.accent_color || "#DE541E"}" />
-                  <input id="accent_color" type="text" value="${c.accent_color || ""}" placeholder="Otomatik" />
+          <details class="acc" open>
+            <summary>${en ? "1. Core & Card Type" : "1. Temel & Kart Tipi"}</summary>
+            <div class="acc-body">
+              <div class="g2">
+                <label class="fld">${en ? "Tile Type" : "Karo Tipi"}
+                  <select id="mode">
+                    <option value="auto" ${normMode === "auto" ? "selected" : ""}>${en ? "Auto" : "Otomatik"}</option>
+                    <option value="light" ${normMode === "light" ? "selected" : ""}>${en ? "Light / Switch" : "Işık"}</option>
+                    <option value="button" ${normMode === "button" ? "selected" : ""}>${en ? "Button (Pop-up / Door / Plugs / Battery)" : "Buton (Pop-up / Kapı / Priz / Pil)"}</option>
+                    <option value="appliance" ${normMode === "appliance" ? "selected" : ""}>${en ? "Appliance (Washer / Dishwasher)" : "Beyaz Eşya (Çamaşır / Bulaşık)"}</option>
+                  </select>
+                </label>
+                <label class="fld">${en ? "Entity" : "Varlık (Entity)"}
+                  <select id="entity">
+                    <option value="">${en ? "None (Pop-up only)" : "Yok (Sadece Pop-up)"}</option>
+                    ${allEnts.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}
+                  </select>
+                </label>
+              </div>
+              <div class="g2">
+                <label class="fld">${en ? "Title" : "Başlık Adı"}<input id="name" type="text" value="${c.name || ""}" placeholder="${en ? "Auto" : "Otomatik"}" /></label>
+                <label class="fld">${en ? "Accent Color (empty = auto)" : "Özel Vurgu Rengi (boş = otomatik)"}
+                  <div class="row">
+                    <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#DE541E"}" />
+                    <input id="accent_color" type="text" value="${c.accent_color || ""}" placeholder="${en ? "Auto" : "Otomatik"}" />
+                  </div>
+                </label>
+              </div>
+              <label class="fld">${en ? "Icon (type to search 1,751 icons)" : "İkon (yazarak 1.751 ikon arasında ara)"}
+                <div class="row">
+                  <div class="pv">${icPrev || `<ha-icon icon="${c.icon || "mdi:lightbulb"}" style="--mdc-icon-size:20px"></ha-icon>`}</div>
+                  <input id="icon" type="text" value="${c.icon || "faewox:lightbulb"}" placeholder="faewox:ceiling-light" />
                 </div>
               </label>
             </div>
-            <label class="fld">İkon (faewox:... veya mdi:...)
-              <div class="ic-row">
-                <div class="ic-pv">${icPrev || `<ha-icon icon="${c.icon || "mdi:lightbulb"}" style="--mdc-icon-size:20px"></ha-icon>`}</div>
-                <input id="icon" type="text" value="${c.icon || "faewox:lightbulb"}" placeholder="faewox:ceiling-light" />
-              </div>
-            </label>
-          </div>
+          </details>
 
-          <div class="sec">
-            <div class="sttl">2. Tıklama &amp; Pop-up Eylemleri</div>
-            <div class="g2">
-              <label class="fld">Tek Tıklama
-                <select id="tap_action">
-                  <option value="toggle" ${tap === "toggle" ? "selected" : ""}>Aç / Kapat</option>
-                  <option value="popup" ${tap === "popup" ? "selected" : ""}>Işık Penceresi</option>
-                  <option value="navigate" ${tap === "navigate" ? "selected" : ""}>Pop-up / Adrese Git (#hash)</option>
-                  <option value="more-info" ${tap === "more-info" ? "selected" : ""}>HA Cihaz Penceresi</option>
-                </select>
-              </label>
-              <label class="fld">Basılı Tutma
-                <select id="hold_action">
-                  <option value="popup" ${hold === "popup" ? "selected" : ""}>Işık Penceresi</option>
-                  <option value="more-info" ${hold === "more-info" ? "selected" : ""}>HA Cihaz Penceresi</option>
-                  <option value="toggle" ${hold === "toggle" ? "selected" : ""}>Aç / Kapat</option>
-                  <option value="navigate" ${hold === "navigate" ? "selected" : ""}>Pop-up / Adrese Git</option>
-                  <option value="none" ${hold === "none" ? "selected" : ""}>Yok</option>
-                </select>
-              </label>
+          <details class="acc" open>
+            <summary>${en ? "2. Subtitle States & Info" : "2. Alt Durum & Bilgiler"}</summary>
+            <div class="acc-body">
+              ${renderChipSelectorHtml(
+                "dstate",
+                en ? "Displayed Subtitle Info (click × to remove)" : "Kart Altında Gösterilecek Bilgiler (çıkarmak için ×)",
+                selStates,
+                curStateOpts,
+                en ? "+ Add Info..." : "+ Bilgi Ekle..."
+              )}
+              ${
+                effMode === "appliance" || selStates.includes("power")
+                  ? `<label class="fld">${en ? "Power Sensor (W)" : "Güç Sensörü (W)"}
+                      <select id="power_entity">
+                        <option value="">${en ? "None" : "Yok"}</option>
+                        ${allEnts.filter((e) => e.startsWith("sensor.")).map((e) => `<option value="${e}" ${c.power_entity === e ? "selected" : ""}>${e}</option>`).join("")}
+                      </select>
+                    </label>`
+                  : ""
+              }
+              ${
+                selStates.includes("cost")
+                  ? `<label class="fld">${en ? "Cost Sensor" : "Maliyet Sensörü"}
+                      <select id="cost_entity">
+                        <option value="">${en ? "None" : "Yok"}</option>
+                        ${allEnts.filter((e) => e.startsWith("sensor.")).map((e) => `<option value="${e}" ${c.cost_entity === e ? "selected" : ""}>${e}</option>`).join("")}
+                      </select>
+                    </label>`
+                  : ""
+              }
             </div>
-            <label class="fld">Pop-up Yolu (#tv-unitesi, #idotmatrix, #prizler, #pilli-cihazlar)
-              <input id="navigation_path" type="text" value="${c.navigation_path || ""}" placeholder="#tv-unitesi" />
-            </label>
-          </div>
+          </details>
 
-          <div class="sec">
-            <div class="sttl">3. Sağ Üst Rozet &amp; Ek Sensörler (Global)</div>
-            <div class="g2">
-              <label class="fld">Sağ Üst Rozet Tipi
-                <select id="badge_mode">
-                  <option value="auto" ${(c.badge_mode || "auto") === "auto" ? "selected" : ""}>Otomatik (Kart tipine göre)</option>
-                  <option value="presence" ${c.badge_mode === "presence" ? "selected" : ""}>Hareket / Presence İkonu</option>
-                  <option value="count" ${c.badge_mode === "count" ? "selected" : ""}>Açık / Toplam Sayacı (Priz/Işık)</option>
-                  <option value="value" ${c.badge_mode === "value" ? "selected" : ""}>Özel Sensör Değeri / Pil Uyarısı</option>
-                  <option value="none" ${c.badge_mode === "none" ? "selected" : ""}>Gizle</option>
-                </select>
-              </label>
-              <label class="fld">Rozet Rengi (boş = otomatik)
-                <div class="col-row">
-                  <input id="badge_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.badge_color || "") ? c.badge_color : "#DE541E"}" />
-                  <input id="badge_color" type="text" value="${c.badge_color || ""}" placeholder="Otomatik" />
-                </div>
-              </label>
-            </div>
-            <div class="g2">
-              <label class="fld">Hareket / Presence Sensörü
-                <select id="secondary_entity">
-                  <option value="">Yok</option>
-                  ${allEnts.filter((e) => e.startsWith("binary_sensor.")).map((e) => `<option value="${e}" ${c.secondary_entity === e ? "selected" : ""}>${e}</option>`).join("")}
-                </select>
-              </label>
-              <label class="fld">Presence İkonu
-                <input id="secondary_icon" type="text" value="${c.secondary_icon || "mdi:motion-sensor"}" placeholder="mdi:motion-sensor" />
-              </label>
-            </div>
-            <div class="g2">
-              <label class="fld">Rozet Değer Sensörü (Değer Modu)
-                <select id="badge_entity">
-                  <option value="">Ana Varlığı Kullan</option>
-                  ${allEnts.map((e) => `<option value="${e}" ${c.badge_entity === e ? "selected" : ""}>${e}</option>`).join("")}
-                </select>
-              </label>
-              <label class="fld">Rozet İkonu (Ör: mdi:alert)
-                <input id="badge_icon" type="text" value="${c.badge_icon || ""}" placeholder="Opsiyonel" />
-              </label>
-            </div>
-            <label class="fld">Sayaç Varlıkları (Prizler / Grup — ${Array.isArray(c.count_entities) ? c.count_entities.length : 0} seçili)
-              <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">
-                ${(Array.isArray(c.count_entities) ? c.count_entities : [])
-                  .map(
-                    (eid) =>
-                      `<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:8px;background:rgba(255,255,255,.07);font-size:11.5px;color:#ECEDEE">${eid}<button type="button" data-rm-cnt="${eid}" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:700;padding:0">×</button></span>`
-                  )
-                  .join("")}
+          <details class="acc">
+            <summary>${en ? "3. Tap & Hold Actions" : "3. Tıklama & Pop-up Eylemleri"}</summary>
+            <div class="acc-body">
+              <div class="g2">
+                <label class="fld">${en ? "Tap Action" : "Tek Tıklama"}
+                  <select id="tap_action">
+                    <option value="toggle" ${tap === "toggle" ? "selected" : ""}>${en ? "Toggle" : "Aç / Kapat"}</option>
+                    <option value="popup" ${tap === "popup" ? "selected" : ""}>${en ? "Light Studio Popup" : "Işık Penceresi"}</option>
+                    <option value="navigate" ${tap === "navigate" ? "selected" : ""}>${en ? "Navigate / Pop-up (#hash)" : "Pop-up / Adrese Git (#hash)"}</option>
+                    <option value="more-info" ${tap === "more-info" ? "selected" : ""}>${en ? "HA More-Info" : "HA Cihaz Penceresi"}</option>
+                  </select>
+                </label>
+                <label class="fld">${en ? "Hold Action" : "Basılı Tutma"}
+                  <select id="hold_action">
+                    <option value="popup" ${hold === "popup" ? "selected" : ""}>${en ? "Light Studio Popup" : "Işık Penceresi"}</option>
+                    <option value="more-info" ${hold === "more-info" ? "selected" : ""}>${en ? "HA More-Info" : "HA Cihaz Penceresi"}</option>
+                    <option value="toggle" ${hold === "toggle" ? "selected" : ""}>${en ? "Toggle" : "Aç / Kapat"}</option>
+                    <option value="navigate" ${hold === "navigate" ? "selected" : ""}>${en ? "Navigate / Pop-up" : "Pop-up / Adrese Git"}</option>
+                    <option value="none" ${hold === "none" ? "selected" : ""}>${en ? "None" : "Yok"}</option>
+                  </select>
+                </label>
               </div>
-              <select id="add_count_entity">
-                <option value="">+ Sayaç Varlığı Ekle...</option>
-                ${allEnts
-                  .filter((e) => e.startsWith("switch.") || e.startsWith("light.") || e.startsWith("binary_sensor.") || e.startsWith("cover."))
-                  .map((e) => `<option value="${e}">${e}</option>`)
-                  .join("")}
-              </select>
-            </label>
-            <div class="g2">
-              <label class="fld">Güç Sensörü (Çamaşır / Bulaşık W)
-                <input id="power_entity" type="text" value="${c.power_entity || ""}" placeholder="sensor.sonoff_priz_camasir_makinesi_power" />
-              </label>
-              <label class="fld">Maliyet Sensörü (Enerji ₺)
-                <input id="cost_entity" type="text" value="${c.cost_entity || ""}" placeholder="sensor.faewox_gunluk_maliyet" />
-              </label>
+              ${
+                effMode !== "appliance"
+                  ? `<label class="fld">${en ? "Pop-up / Navigation Path (#tv-unitesi, #prizler)" : "Pop-up / Adres Yolu (#tv-unitesi, #prizler)"}
+                      <input id="navigation_path" type="text" value="${c.navigation_path || ""}" placeholder="#prizler" />
+                    </label>`
+                  : ""
+              }
             </div>
-          </div>
+          </details>
+
+          <details class="acc">
+            <summary>${en ? "4. Top-Right Badge (Global)" : "4. Sağ Üst Rozet (Global)"}</summary>
+            <div class="acc-body">
+              <div class="g2">
+                <label class="fld">${en ? "Badge Mode" : "Sağ Üst Rozet Tipi"}
+                  <select id="badge_mode">
+                    <option value="auto" ${bMode === "auto" ? "selected" : ""}>${en ? "Auto" : "Otomatik"}</option>
+                    <option value="presence" ${bMode === "presence" ? "selected" : ""}>${en ? "Presence / Motion Icon" : "Hareket / Presence İkonu"}</option>
+                    <option value="count" ${bMode === "count" ? "selected" : ""}>${en ? "On / Total Counter" : "Açık / Toplam Sayacı"}</option>
+                    <option value="value" ${bMode === "value" ? "selected" : ""}>${en ? "Custom Sensor Value / Alert" : "Özel Sensör Değeri / Uyarı"}</option>
+                    <option value="none" ${bMode === "none" ? "selected" : ""}>${en ? "Hidden" : "Gizle"}</option>
+                  </select>
+                </label>
+                <label class="fld">${en ? "Badge Color (empty = auto)" : "Rozet Rengi (boş = otomatik)"}
+                  <div class="row">
+                    <input id="badge_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.badge_color || "") ? c.badge_color : "#DE541E"}" />
+                    <input id="badge_color" type="text" value="${c.badge_color || ""}" placeholder="${en ? "Auto" : "Otomatik"}" />
+                  </div>
+                </label>
+              </div>
+              ${
+                bMode === "presence" || (bMode === "auto" && (effMode === "button" || c.secondary_entity))
+                  ? `<div class="g2">
+                      <label class="fld">${en ? "Presence / Motion Sensor" : "Hareket / Presence Sensörü"}
+                        <select id="secondary_entity">
+                          <option value="">${en ? "None" : "Yok"}</option>
+                          ${allEnts.filter((e) => e.startsWith("binary_sensor.")).map((e) => `<option value="${e}" ${c.secondary_entity === e ? "selected" : ""}>${e}</option>`).join("")}
+                        </select>
+                      </label>
+                      <label class="fld">${en ? "Presence Icon" : "Presence İkonu"}
+                        <input id="secondary_icon" type="text" value="${c.secondary_icon || "mdi:motion-sensor"}" placeholder="mdi:motion-sensor" />
+                      </label>
+                    </div>`
+                  : ""
+              }
+              ${
+                bMode === "value" || bMode === "auto"
+                  ? `<div class="g2">
+                      <label class="fld">${en ? "Badge Value Sensor" : "Rozet Değer Sensörü"}
+                        <select id="badge_entity">
+                          <option value="">${en ? "Use Main Entity" : "Ana Varlığı Kullan"}</option>
+                          ${allEnts.map((e) => `<option value="${e}" ${c.badge_entity === e ? "selected" : ""}>${e}</option>`).join("")}
+                        </select>
+                      </label>
+                      <label class="fld">${en ? "Badge Icon" : "Rozet İkonu"}
+                        <input id="badge_icon" type="text" value="${c.badge_icon || ""}" placeholder="mdi:alert" />
+                      </label>
+                    </div>`
+                  : ""
+              }
+              ${
+                bMode === "count" || (bMode === "auto" && Array.isArray(c.count_entities)) || selStates.includes("count")
+                  ? `<label class="fld">${en ? "Counter Entities" : "Sayaç Varlıkları"} (${Array.isArray(c.count_entities) ? c.count_entities.length : 0})
+                      <div class="chips">
+                        ${(Array.isArray(c.count_entities) ? c.count_entities : [])
+                          .map((eid) => `<span class="chip">${eid}<button type="button" data-rm-cnt="${eid}">×</button></span>`)
+                          .join("")}
+                      </div>
+                      <select id="add_count_entity">
+                        <option value="">${en ? "+ Add Counter Entity..." : "+ Sayaç Varlığı Ekle..."}</option>
+                        ${allEnts
+                          .filter((e) => e.startsWith("switch.") || e.startsWith("light.") || e.startsWith("binary_sensor.") || e.startsWith("cover."))
+                          .map((e) => `<option value="${e}">${e}</option>`)
+                          .join("")}
+                      </select>
+                    </label>`
+                  : ""
+              }
+            </div>
+          </details>
         </div>
       `;
-      ["entity", "mode", "tap_action", "hold_action", "badge_mode", "secondary_entity", "badge_entity"].forEach((k) => {
-        this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
-      });
-      ["name", "icon", "accent_color", "badge_color", "navigation_path", "secondary_icon", "badge_icon", "power_entity", "cost_entity"].forEach((k) => {
-        this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
-      });
-      this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
-      this.shadowRoot.getElementById("badge_color_pick").onchange = (e) => this._emit({ badge_color: e.target.value });
-      ["icon", "secondary_icon", "badge_icon"].forEach((k) => {
-        attachIconPicker(this.shadowRoot, this.shadowRoot.getElementById(k), (val) => this._emit({ [k]: val }));
-      });
-      this.shadowRoot.getElementById("add_count_entity").onchange = (e) => {
-        const val = e.target.value;
-        if (!val) return;
-        const cur = Array.isArray(this._config.count_entities) ? [...this._config.count_entities] : [];
-        if (!cur.includes(val)) cur.push(val);
-        this._emit({ count_entities: cur });
+
+      const bindSel = (id) => {
+        const el = this.shadowRoot.getElementById(id);
+        if (el) el.onchange = (e) => this._emit({ [id]: e.target.value });
       };
+      ["entity", "mode", "tap_action", "hold_action", "badge_mode", "secondary_entity", "badge_entity", "power_entity", "cost_entity"].forEach(bindSel);
+      ["name", "icon", "accent_color", "badge_color", "navigation_path", "secondary_icon", "badge_icon"].forEach(bindSel);
+      const acp = this.shadowRoot.getElementById("accent_color_pick");
+      if (acp) acp.onchange = (e) => this._emit({ accent_color: e.target.value });
+      const bcp = this.shadowRoot.getElementById("badge_color_pick");
+      if (bcp) bcp.onchange = (e) => this._emit({ badge_color: e.target.value });
+      ["icon", "secondary_icon", "badge_icon"].forEach((k) => {
+        const el = this.shadowRoot.getElementById(k);
+        if (el) attachIconPicker(this.shadowRoot, el, (val) => this._emit({ [k]: val }));
+      });
+      bindChipSelector(this.shadowRoot, "dstate", () => selStates, (next) => this._emit({ display_states: next }));
+      const addCnt = this.shadowRoot.getElementById("add_count_entity");
+      if (addCnt) {
+        addCnt.onchange = (e) => {
+          const val = e.target.value;
+          if (!val) return;
+          const cur = Array.isArray(this._config.count_entities) ? [...this._config.count_entities] : [];
+          if (!cur.includes(val)) cur.push(val);
+          this._emit({ count_entities: cur });
+        };
+      }
       this.shadowRoot.querySelectorAll("[data-rm-cnt]").forEach((btn) => {
         btn.onclick = () => {
           const cur = Array.isArray(this._config.count_entities) ? this._config.count_entities.filter((x) => x !== btn.dataset.rmCnt) : [];
@@ -1830,17 +2104,32 @@
       const openPct = inv ? Math.max(0, Math.min(100, 100 - rawPos)) : Math.max(0, Math.min(100, rawPos));
       const closedPct = 100 - openPct;
       const shadePct = Math.max(10, Math.min(100, closedPct));
+      const en = getLang(this._hass) === "en";
       const parts = [];
-      if (rawState === "opening") parts.push(inv ? "Kapanıyor..." : "Açılıyor...");
-      else if (rawState === "closing") parts.push(inv ? "Açılıyor..." : "Kapanıyor...");
-      else if (openPct <= 2) parts.push("Kapalı");
-      else if (openPct >= 98) parts.push("Tam Açık");
-      else {
-        if (cfg.show_open_pct !== false) parts.push(`%${openPct} Açık`);
-        if (cfg.show_closed_pct !== false) parts.push(`%${closedPct} Kapalı`);
-      }
-      if (cfg.show_last_changed !== false && st?.last_changed) {
-        parts.push(relTimeTr(st.last_changed));
+      const defaultStates = [];
+      if (cfg.show_open_pct !== false) defaultStates.push("open_pct");
+      if (cfg.show_closed_pct !== false) defaultStates.push("closed_pct");
+      if (cfg.show_last_changed !== false) defaultStates.push("last_changed");
+      const list = Array.isArray(cfg.display_states) ? cfg.display_states : defaultStates;
+
+      if (rawState === "opening") {
+        parts.push(inv ? (en ? "Closing..." : "Kapanıyor...") : en ? "Opening..." : "Açılıyor...");
+      } else if (rawState === "closing") {
+        parts.push(inv ? (en ? "Opening..." : "Açılıyor...") : en ? "Closing..." : "Kapanıyor...");
+      } else {
+        for (const k of list) {
+          if (k === "state") {
+            parts.push(openPct <= 2 ? (en ? "Closed" : "Kapalı") : openPct >= 98 ? (en ? "Fully Open" : "Tam Açık") : en ? "Open" : "Açık");
+          } else if (k === "open_pct") {
+            if (openPct <= 2 && !list.includes("state")) parts.push(en ? "Closed" : "Kapalı");
+            else if (openPct >= 98 && !list.includes("state")) parts.push(en ? "Fully Open" : "Tam Açık");
+            else parts.push(en ? `${openPct}% Open` : `%${openPct} Açık`);
+          } else if (k === "closed_pct") {
+            if (openPct > 2 && openPct < 98) parts.push(en ? `${closedPct}% Closed` : `%${closedPct} Kapalı`);
+          } else if (k === "last_changed" && st?.last_changed) {
+            parts.push(relTimeTr(st.last_changed, this._hass));
+          }
+        }
       }
       const stateTr = parts.join(" · ") || "—";
       const col = cfg.accent_color || "#E2E8F0";
@@ -1889,13 +2178,13 @@
           <div class="info">
             <div class="hd">
               <div class="nm">${name}</div>
-              ${inv ? `<span class="rev">Ters</span>` : ""}
+              ${inv ? `<span class="rev">${en ? "Reverse" : "Ters"}</span>` : ""}
             </div>
             <div class="st">${stateTr}</div>
             <div class="btns">
-              <button class="btn" id="open">▲ Aç</button>
-              <button class="btn" id="stop" title="Durdur">■</button>
-              <button class="btn" id="close">▼ Kapat</button>
+              <button class="btn" id="open">▲ ${en ? "Open" : "Aç"}</button>
+              <button class="btn" id="stop" title="${en ? "Stop" : "Durdur"}">■</button>
+              <button class="btn" id="close">▼ ${en ? "Close" : "Kapat"}</button>
             </div>
           </div>
         </div>
@@ -1924,43 +2213,63 @@
     }
     _render() {
       const c = this._config || {};
+      const en = getLang(this._hass) === "en";
       const covers = this._hass ? Object.keys(this._hass.states).filter((e) => e.startsWith("cover.")).sort() : [];
+      const defaultStates = [];
+      if (c.show_open_pct !== false) defaultStates.push("open_pct");
+      if (c.show_closed_pct !== false) defaultStates.push("closed_pct");
+      if (c.show_last_changed !== false) defaultStates.push("last_changed");
+      const selStates = Array.isArray(c.display_states) ? c.display_states : defaultStates;
+      const stateOpts = {
+        open_pct: en ? "Open Percentage (%20 Open)" : "Açık Yüzdesi (%20 Açık)",
+        closed_pct: en ? "Closed Percentage (%80 Closed)" : "Kapalı Yüzdesi (%80 Kapalı)",
+        state: en ? "Status (Open / Closed)" : "Durum (Açık / Kapalı)",
+        last_changed: en ? "Last Changed (3m ago)" : "Son Kullanım Zamanı (3 dk önce)",
+      };
       this.shadowRoot.innerHTML = `
-        <style>
-          .w { display: grid; gap: 12px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); color: var(--primary-text-color, #fff); font-family: inherit; }
-          label.f { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
-          select, input[type="text"] { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; color: #fff; font-size: 13px; width: 100%; box-sizing: border-box; }
-          .row { display: flex; align-items: center; gap: 8px; }
-          input[type="color"] { width: 42px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; padding: 3px; cursor: pointer; }
-          .chk { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
-        </style>
-        <div class="w">
-          <label class="f">Perde Varlığı
-            <select id="entity">
-              <option value="">Seçin</option>
-              ${covers.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}
-            </select>
-          </label>
-          <label class="f">Ad<input id="name" type="text" value="${c.name || ""}" placeholder="Stor Perde" /></label>
-          <label class="f">Çerçeve &amp; Vurgu Rengi
-            <div class="row">
-              <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#E2E8F0"}" />
-              <input id="accent_color" type="text" value="${c.accent_color || "#E2E8F0"}" placeholder="#E2E8F0" />
+        <style>${ACCORDION_CSS}</style>
+        <div class="wrap">
+          <details class="acc" open>
+            <summary>${en ? "1. Core & Appearance" : "1. Temel & Görünüm"}</summary>
+            <div class="acc-body">
+              <div class="g2">
+                <label class="fld">${en ? "Cover Entity" : "Perde Varlığı"}
+                  <select id="entity">
+                    <option value="">${en ? "Select" : "Seçin"}</option>
+                    ${covers.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}
+                  </select>
+                </label>
+                <label class="fld">${en ? "Name" : "Ad"}<input id="name" type="text" value="${c.name || ""}" placeholder="Stor Perde" /></label>
+              </div>
+              <label class="fld">${en ? "Border & Accent Color" : "Çerçeve & Vurgu Rengi"}
+                <div class="row">
+                  <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#E2E8F0"}" />
+                  <input id="accent_color" type="text" value="${c.accent_color || "#E2E8F0"}" placeholder="#E2E8F0" />
+                </div>
+              </label>
+              <label class="chk"><input id="invert_position" type="checkbox" ${c.invert_position ? "checked" : ""} /> ${en ? "Invert Position (Reverse)" : "Yönü Ters Çevir (Reverse)"}</label>
             </div>
-          </label>
-          <label class="chk"><input id="invert_position" type="checkbox" ${c.invert_position ? "checked" : ""} /> Yönü Ters Çevir (Reverse)</label>
-          <label class="chk"><input id="show_open_pct" type="checkbox" ${c.show_open_pct !== false ? "checked" : ""} /> Açık yüzdesini göster (%20 Açık)</label>
-          <label class="chk"><input id="show_closed_pct" type="checkbox" ${c.show_closed_pct !== false ? "checked" : ""} /> Kapalı yüzdesini göster (%80 Kapalı)</label>
-          <label class="chk"><input id="show_last_changed" type="checkbox" ${c.show_last_changed !== false ? "checked" : ""} /> Son kullanım zamanını göster</label>
+          </details>
+          <details class="acc" open>
+            <summary>${en ? "2. Subtitle States & Info" : "2. Alt Durum Bilgileri"}</summary>
+            <div class="acc-body">
+              ${renderChipSelectorHtml(
+                "cstate",
+                en ? "Displayed Info" : "Gösterilecek Bilgiler",
+                selStates,
+                stateOpts,
+                en ? "+ Add Info..." : "+ Bilgi Ekle..."
+              )}
+            </div>
+          </details>
         </div>
       `;
       this.shadowRoot.getElementById("entity").onchange = (e) => this._emit({ entity: e.target.value });
       this.shadowRoot.getElementById("name").onchange = (e) => this._emit({ name: e.target.value });
       this.shadowRoot.getElementById("accent_color").onchange = (e) => this._emit({ accent_color: e.target.value });
       this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
-      ["invert_position", "show_open_pct", "show_closed_pct", "show_last_changed"].forEach((k) => {
-        this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.checked });
-      });
+      this.shadowRoot.getElementById("invert_position").onchange = (e) => this._emit({ invert_position: e.target.checked });
+      bindChipSelector(this.shadowRoot, "cstate", () => selStates, (next) => this._emit({ display_states: next }));
     }
   }
 
@@ -2043,10 +2352,16 @@
       const ulVal = ulSt && !Number.isNaN(Number(ulSt.state)) ? Number(ulSt.state) : 0;
       const dlUnit = dlSt?.attributes?.unit_of_measurement || "KiB/s";
       const ulUnit = ulSt?.attributes?.unit_of_measurement || "KiB/s";
+      const en = getLang(this._hass) === "en";
       const dlCol = this._dlColor(dlVal);
       const ulCol = this._ulColor(ulVal);
       const col = cfg.accent_color || "#A855F7";
       const customIc = cfg.icon ? resolveSvg(cfg.icon) : "";
+      const dlLabel = cfg.download_label || (en ? "Download" : "İndirme");
+      const ulLabel = cfg.upload_label || (en ? "Upload" : "Yükleme");
+      const dlIcon = cfg.download_icon || "mdi:arrow-down-bold-circle";
+      const ulIcon = cfg.upload_icon || "mdi:arrow-up-bold-circle";
+      const gridCols = Math.min(4, Math.max(1, list.length || 4));
 
       this.shadowRoot.innerHTML = `
         <style>
@@ -2072,7 +2387,7 @@
             background: #18191D; border: 1px solid rgba(255,255,255,.08); padding: 5px 10px; border-radius: 99px; cursor: pointer;
           }
           .dot { width: 7px; height: 7px; border-radius: 50%; background: ${online ? "#10B981" : "#EF4444"}; box-shadow: 0 0 8px ${online ? "#10B981" : "#EF4444"}; }
-          .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+          .grid { display: grid; grid-template-columns: repeat(${gridCols}, 1fr); gap: 8px; }
           .item { display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: pointer; }
           .ring { position: relative; width: 58px; height: 58px; }
           .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
@@ -2094,8 +2409,8 @@
             <div class="lhd">
               <div class="icb">${customIc || `<ha-icon icon="${cfg.icon || "mdi:server-network"}" style="--mdc-icon-size:22px"></ha-icon>`}</div>
               <div>
-                <div class="lbl">${cfg.title || "Sistem & Keenetic Ağ"}</div>
-                <div class="nm">${online ? "Çevrimiçi" : "Bağlantı Yok"}</div>
+                <div class="lbl">${cfg.title || (en ? "System & Network" : "Sistem & Keenetic Ağ")}</div>
+                <div class="nm">${online ? (en ? "Online" : "Çevrimiçi") : en ? "Offline" : "Bağlantı Yok"}</div>
               </div>
             </div>
             <span class="net-pill" id="ip"><span class="dot"></span>${ip}</span>
@@ -2128,11 +2443,11 @@
           </div>
           <div class="router">
             <div class="spd" data-eid="${cfg.download_entity}" style="border-color:${dlCol}55;background:${dlCol}12">
-              <span class="k"><ha-icon icon="mdi:arrow-down-bold-circle" style="--mdc-icon-size:18px;color:${dlCol}"></ha-icon>İndirme</span>
+              <span class="k"><ha-icon icon="${dlIcon}" style="--mdc-icon-size:18px;color:${dlCol}"></ha-icon>${dlLabel}</span>
               <span class="v" style="color:${dlCol}">${dlVal.toFixed(1)} ${dlUnit}</span>
             </div>
             <div class="spd" data-eid="${cfg.upload_entity}" style="border-color:${ulCol}55;background:${ulCol}12">
-              <span class="k"><ha-icon icon="mdi:arrow-up-bold-circle" style="--mdc-icon-size:18px;color:${ulCol}"></ha-icon>Yükleme</span>
+              <span class="k"><ha-icon icon="${ulIcon}" style="--mdc-icon-size:18px;color:${ulCol}"></ha-icon>${ulLabel}</span>
               <span class="v" style="color:${ulCol}">${ulVal.toFixed(1)} ${ulUnit}</span>
             </div>
           </div>
@@ -2162,15 +2477,43 @@
     getGridOptions() { return { columns: 12, min_columns: 6 }; }
     _render() {
       const c = this._config || {};
+      const en = getLang(this._hass) === "en";
       const st = this._hass && c.entity ? this._hass.states[c.entity] : null;
-      const bSt = this._hass && c.battery_entity ? this._hass.states[c.battery_entity] : null;
       const home = st && st.state === "home";
-      const name = c.name || st?.attributes?.friendly_name || "Kişi";
+      const name = c.name || st?.attributes?.friendly_name || (en ? "Person" : "Kişi");
       const pic = st?.attributes?.entity_picture;
-      const rt = st ? relTimeTr(st.last_changed) : "";
-      const bat = bSt && !Number.isNaN(Number(bSt.state)) ? Math.round(Number(bSt.state)) : null;
-      const batCol = bat == null ? "#9AA0A6" : bat <= 20 ? "#EF4444" : bat <= 45 ? "#F59E0B" : "#10B981";
-      const col = home ? "#10B981" : "#EF4444";
+      const rt = st ? relTimeTr(st.last_changed, this._hass) : "";
+      const col = c.accent_color || (home ? "#10B981" : "#EF4444");
+
+      const dispStates = Array.isArray(c.display_states) ? c.display_states : ["state", "last_changed"];
+      const subParts = [];
+      for (const k of dispStates) {
+        if (k === "state") subParts.push(`<b>${home ? (en ? "Home" : "Evde") : en ? "Away" : "Dışarıda"}</b>`);
+        else if (k === "zone" && st && st.state) subParts.push(`<b>${st.state === "home" ? (en ? "Home" : "Evde") : st.state === "not_home" ? (en ? "Away" : "Dışarıda") : st.state}</b>`);
+        else if (k === "last_changed" && rt) subParts.push(rt);
+      }
+
+      const badges =
+        Array.isArray(c.sub_badges) && c.sub_badges.length
+          ? c.sub_badges
+          : c.battery_entity
+          ? [{ entity: c.battery_entity, icon: "", color: "", is_battery: true }]
+          : [];
+
+      const renderBadge = (b) => {
+        const bSt = this._hass && b.entity ? this._hass.states[b.entity] : null;
+        if (!bSt || bSt.state === "unknown" || bSt.state === "unavailable") return "";
+        const num = Number(bSt.state);
+        const isBat = b.is_battery || bSt.attributes?.device_class === "battery" || String(b.entity).includes("battery");
+        const valCol = b.color || (isBat && !Number.isNaN(num) ? (num <= 20 ? "#EF4444" : num <= 45 ? "#F59E0B" : "#10B981") : "#38BDF8");
+        const ic = b.icon || (isBat && !Number.isNaN(num) ? (num <= 20 ? "mdi:battery-alert-variant-outline" : "mdi:battery") : "mdi:information-outline");
+        const svg = resolveSvg(ic);
+        const rawVal = !Number.isNaN(num) && isBat ? (en ? `${Math.round(num)}%` : `%${Math.round(num)}`) : `${b.prefix || ""}${bSt.state}${b.suffix || (bSt.attributes?.unit_of_measurement ? ` ${bSt.attributes.unit_of_measurement}` : "")}`;
+        return `<div class="bat" data-beid="${b.entity}" style="border-color:${valCol}44;color:${valCol}">
+          ${svg ? `<span style="width:16px;height:16px;display:inline-flex">${svg}</span>` : `<ha-icon icon="${ic}" style="--mdc-icon-size:16px"></ha-icon>`}
+          <span>${rawVal}</span>
+        </div>`;
+      };
 
       this.shadowRoot.innerHTML = `
         <style>
@@ -2178,7 +2521,7 @@
           .card {
             background: linear-gradient(155deg, ${col}16 0%, #131417 55%);
             border: 1px solid ${col}40; border-radius: 20px; padding: 12px 16px;
-            display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer;
+            display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
             color: #ECEDEE;
           }
@@ -2191,9 +2534,10 @@
           .nm { font-size: 14.5px; font-weight: 700; line-height: 1.2; }
           .st { font-size: 12px; color: #9AA0A6; margin-top: 2px; }
           .st b { color: ${col}; }
+          .bdgs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
           .bat {
-            display: inline-flex; align-items: center; gap: 5px; padding: 6px 11px; border-radius: 11px;
-            background: #18191D; border: 1px solid ${batCol}44; color: ${batCol}; font-size: 12.5px; font-weight: 700; flex: none;
+            display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 11px;
+            background: #18191D; border: 1px solid rgba(255,255,255,.1); font-size: 12px; font-weight: 700; flex: none;
           }
         </style>
         <div class="card" id="card">
@@ -2201,15 +2545,21 @@
             <div class="av">${pic ? `<img src="${pic}" alt="${name}"/>` : `<ha-icon icon="mdi:account" style="--mdc-icon-size:22px;color:${col}"></ha-icon>`}</div>
             <div>
               <div class="nm">${name}</div>
-              <div class="st"><b>${home ? "Evde" : "Dışarıda"}</b>${rt ? ` · ${rt}` : ""}</div>
+              ${subParts.length ? `<div class="st">${subParts.join(" · ")}</div>` : ""}
             </div>
           </div>
-          ${bat != null ? `<div class="bat"><ha-icon icon="${bat <= 20 ? "mdi:battery-alert-variant-outline" : "mdi:battery"}" style="--mdc-icon-size:16px"></ha-icon>%${bat}</div>` : ""}
+          <div class="bdgs">${badges.map(renderBadge).join("")}</div>
         </div>
       `;
       this.shadowRoot.getElementById("card").onclick = () => {
         if (c.entity) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: c.entity } }));
       };
+      this.shadowRoot.querySelectorAll("[data-beid]").forEach((el) => {
+        el.onclick = (e) => {
+          e.stopPropagation();
+          if (el.dataset.beid) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: el.dataset.beid } }));
+        };
+      });
     }
   }
 
@@ -2547,26 +2897,234 @@
     ],
     FaewoxEnergyGaugeCard.getStubConfig()
   );
-  const FaewoxSystemHubCardEditor = makeSimpleEditor(
-    [
-      { key: "title", label: "Başlık", def: "Sistem & Keenetic Ağ" },
-      { key: "router_ip", label: "Router IP Sensörü", domain: ["sensor"] },
-      { key: "router_online", label: "Router Bağlantı Sensörü", domain: ["binary_sensor"] },
-      { key: "download_entity", label: "İndirme Hızı Sensörü", domain: ["sensor"] },
-      { key: "upload_entity", label: "Yükleme Hızı Sensörü", domain: ["sensor"] },
-      { key: "icon", label: "İkon", kind: "icon", ph: "mdi:server-network" },
-      { key: "accent_color", label: "Başlık Rengi", kind: "color", ph: "#A855F7" },
-    ],
-    FaewoxSystemHubCard.getStubConfig()
-  );
-  const FaewoxPersonCardEditor = makeSimpleEditor(
-    [
-      { key: "entity", label: "Kişi Varlığı", domain: ["person"] },
-      { key: "battery_entity", label: "Telefon Batarya Sensörü", domain: ["sensor"] },
-      { key: "name", label: "Özel Ad (opsiyonel)" },
-    ],
-    FaewoxPersonCard.getStubConfig()
-  );
+  class FaewoxSystemHubCardEditor extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; this._hass = null; }
+    setConfig(c) { this._config = Object.assign(FaewoxSystemHubCard.getStubConfig(), c || {}); this._render(); }
+    set hass(h) { this._hass = h; if (!this.shadowRoot.innerHTML) this._render(); }
+    _emit(p) {
+      this._config = Object.assign({}, this._config, p);
+      this.dispatchEvent(new CustomEvent("config-changed", { bubbles: true, composed: true, detail: { config: this._config } }));
+      this._render();
+    }
+    _render() {
+      const c = this._config || {};
+      const en = getLang(this._hass) === "en";
+      const all = this._hass ? Object.keys(this._hass.states).sort() : [];
+      const sensors = all.filter((e) => e.startsWith("sensor."));
+      const bins = all.filter((e) => e.startsWith("binary_sensor."));
+      const rings = Array.isArray(c.entities) ? c.entities : FaewoxSystemHubCard.getStubConfig().entities;
+      const icSvg = resolveSvg(c.icon || "");
+
+      this.shadowRoot.innerHTML = `
+        <style>${ACCORDION_CSS}</style>
+        <div class="wrap">
+          <details class="acc" open>
+            <summary>${en ? "1. Header & Router Status" : "1. Başlık & Ağ Durumu"}</summary>
+            <div class="acc-body">
+              <div class="g2">
+                <label class="fld">${en ? "Title" : "Başlık"}<input id="title" type="text" value="${c.title || ""}" /></label>
+                <label class="fld">${en ? "Header Color" : "Başlık Rengi"}
+                  <div class="row">
+                    <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#A855F7"}" />
+                    <input id="accent_color" type="text" value="${c.accent_color || "#A855F7"}" />
+                  </div>
+                </label>
+              </div>
+              <label class="fld">${en ? "Icon" : "İkon"}
+                <div class="row">
+                  <div class="pv">${icSvg || `<ha-icon icon="${c.icon || "mdi:server-network"}" style="--mdc-icon-size:20px"></ha-icon>`}</div>
+                  <input id="icon" type="text" value="${c.icon || "mdi:server-network"}" placeholder="mdi:server-network" />
+                </div>
+              </label>
+              <div class="g2">
+                <label class="fld">${en ? "Router IP Sensor" : "Router IP Sensörü"}
+                  <select id="router_ip"><option value="">${en ? "Select" : "Seçin"}</option>${sensors.map((e) => `<option value="${e}" ${c.router_ip === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+                <label class="fld">${en ? "Router Online Sensor" : "Router Bağlantı Sensörü"}
+                  <select id="router_online"><option value="">${en ? "Select" : "Seçin"}</option>${bins.map((e) => `<option value="${e}" ${c.router_online === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+              </div>
+            </div>
+          </details>
+
+          <details class="acc" open>
+            <summary>${en ? `2. System Rings (${rings.length})` : `2. Sistem Halkaları (${rings.length})`}</summary>
+            <div class="acc-body">
+              ${rings
+                .map(
+                  (r, i) => `
+                  <div class="sub-box">
+                    <div class="sub-hd"><span>#${i + 1} · ${r.name || "Ring"}</span><button type="button" class="btn-sm del" data-rm-ring="${i}">× ${en ? "Remove" : "Sil"}</button></div>
+                    <div class="g2">
+                      <label class="fld">${en ? "Label" : "Ad (CPU, Isı, RAM...)"}<input type="text" data-ring="${i}" data-rk="name" value="${r.name || ""}" /></label>
+                      <label class="fld">${en ? "Color" : "Renk"}<input type="color" data-ring="${i}" data-rk="color" value="${/^#[0-9a-fA-F]{6}$/.test(r.color || "") ? r.color : "#38BDF8"}" style="width:100%" /></label>
+                    </div>
+                    <label class="fld">${en ? "Sensor Entity" : "Sensör Varlığı"}
+                      <select data-ring="${i}" data-rk="entity"><option value="">${en ? "Select" : "Seçin"}</option>${sensors.map((e) => `<option value="${e}" ${r.entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                    </label>
+                    <div class="g2">
+                      <label class="fld">${en ? "Unit" : "Birim (%, °C)"}<input type="text" data-ring="${i}" data-rk="unit" value="${r.unit || "%"}" /></label>
+                      <label class="fld">${en ? "Max Value" : "Maksimum Değer"}<input type="number" data-ring="${i}" data-rk="max" value="${r.max ?? 100}" /></label>
+                    </div>
+                  </div>`
+                )
+                .join("")}
+              <button type="button" class="btn-sm pri" id="add_ring">+ ${en ? "Add Metric Ring" : "Yeni Halka Ekle"}</button>
+            </div>
+          </details>
+
+          <details class="acc">
+            <summary>${en ? "3. Download & Upload Boxes" : "3. İndirme & Yükleme Kutuları"}</summary>
+            <div class="acc-body">
+              <div class="g2">
+                <label class="fld">${en ? "Download Label" : "İndirme Başlığı"}<input id="download_label" type="text" value="${c.download_label || ""}" placeholder="${en ? "Download" : "İndirme"}" /></label>
+                <label class="fld">${en ? "Download Sensor" : "İndirme Hızı Sensörü"}
+                  <select id="download_entity"><option value="">${en ? "Select" : "Seçin"}</option>${sensors.map((e) => `<option value="${e}" ${c.download_entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+              </div>
+              <div class="g2">
+                <label class="fld">${en ? "Upload Label" : "Yükleme Başlığı"}<input id="upload_label" type="text" value="${c.upload_label || ""}" placeholder="${en ? "Upload" : "Yükleme"}" /></label>
+                <label class="fld">${en ? "Upload Sensor" : "Yükleme Hızı Sensörü"}
+                  <select id="upload_entity"><option value="">${en ? "Select" : "Seçin"}</option>${sensors.map((e) => `<option value="${e}" ${c.upload_entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+              </div>
+            </div>
+          </details>
+        </div>
+      `;
+
+      ["title", "accent_color", "icon", "router_ip", "router_online", "download_label", "upload_label", "download_entity", "upload_entity"].forEach((k) => {
+        const el = this.shadowRoot.getElementById(k);
+        if (el) el.onchange = (e) => this._emit({ [k]: e.target.value });
+      });
+      this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      attachIconPicker(this.shadowRoot, this.shadowRoot.getElementById("icon"), (val) => this._emit({ icon: val }));
+      this.shadowRoot.querySelectorAll("[data-ring]").forEach((el) => {
+        el.onchange = (e) => {
+          const idx = Number(el.dataset.ring);
+          const rk = el.dataset.rk;
+          const next = rings.map((r, i) => (i === idx ? Object.assign({}, r, { [rk]: rk === "max" ? Number(e.target.value) : e.target.value }) : r));
+          this._emit({ entities: next });
+        };
+      });
+      this.shadowRoot.querySelectorAll("[data-rm-ring]").forEach((btn) => {
+        btn.onclick = () => this._emit({ entities: rings.filter((_, i) => i !== Number(btn.dataset.rmRing)) });
+      });
+      this.shadowRoot.getElementById("add_ring").onclick = () => {
+        this._emit({ entities: [...rings, { entity: "", name: "Yeni", max: 100, unit: "%", color: "#38BDF8" }] });
+      };
+    }
+  }
+
+  class FaewoxPersonCardEditor extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; this._hass = null; }
+    setConfig(c) { this._config = Object.assign(FaewoxPersonCard.getStubConfig(), c || {}); this._render(); }
+    set hass(h) { this._hass = h; if (!this.shadowRoot.innerHTML) this._render(); }
+    _emit(p) {
+      this._config = Object.assign({}, this._config, p);
+      this.dispatchEvent(new CustomEvent("config-changed", { bubbles: true, composed: true, detail: { config: this._config } }));
+      this._render();
+    }
+    _render() {
+      const c = this._config || {};
+      const en = getLang(this._hass) === "en";
+      const all = this._hass ? Object.keys(this._hass.states).sort() : [];
+      const persons = all.filter((e) => e.startsWith("person."));
+      const selStates = Array.isArray(c.display_states) ? c.display_states : ["state", "last_changed"];
+      const stateOpts = {
+        state: en ? "Home / Away Status" : "Evde / Dışarıda Durumu",
+        zone: en ? "Zone Name" : "Bölge Adı",
+        last_changed: en ? "Last Changed (3m ago)" : "Son Değişim (3 dk önce)",
+      };
+      const badges =
+        Array.isArray(c.sub_badges) && c.sub_badges.length
+          ? c.sub_badges
+          : c.battery_entity
+          ? [{ entity: c.battery_entity, icon: "mdi:battery", color: "" }]
+          : [];
+
+      this.shadowRoot.innerHTML = `
+        <style>${ACCORDION_CSS}</style>
+        <div class="wrap">
+          <details class="acc" open>
+            <summary>${en ? "1. Person & Subtitle States" : "1. Kişi & Alt Durumlar"}</summary>
+            <div class="acc-body">
+              <div class="g2">
+                <label class="fld">${en ? "Person Entity" : "Kişi Varlığı"}
+                  <select id="entity"><option value="">${en ? "Select" : "Seçin"}</option>${persons.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+                <label class="fld">${en ? "Custom Name" : "Özel Ad (opsiyonel)"}<input id="name" type="text" value="${c.name || ""}" placeholder="${en ? "Auto" : "Otomatik"}" /></label>
+              </div>
+              <label class="fld">${en ? "Accent Color (empty = green/red auto)" : "Özel Renk (boş = evde yeşil / dışarıda kırmızı)"}
+                <div class="row">
+                  <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#10B981"}" />
+                  <input id="accent_color" type="text" value="${c.accent_color || ""}" placeholder="${en ? "Auto" : "Otomatik"}" />
+                </div>
+              </label>
+              ${renderChipSelectorHtml(
+                "pstate",
+                en ? "Subtitle Info" : "Alt Bilgi Satırı",
+                selStates,
+                stateOpts,
+                en ? "+ Add Info..." : "+ Bilgi Ekle..."
+              )}
+            </div>
+          </details>
+
+          <details class="acc" open>
+            <summary>${en ? `2. Right Sub-Badges (${badges.length})` : `2. Sağ Alt Rozetler (${badges.length})`}</summary>
+            <div class="acc-body">
+              ${badges
+                .map(
+                  (b, i) => `
+                  <div class="sub-box">
+                    <div class="sub-hd"><span>${en ? "Badge" : "Rozet"} #${i + 1}</span><button type="button" class="btn-sm del" data-rm-b="${i}">× ${en ? "Remove" : "Sil"}</button></div>
+                    <label class="fld">${en ? "Entity (Battery, Steps, Sensor...)" : "Varlık (Batarya, Adım, Sensör...)"}
+                      <select data-b="${i}" data-bk="entity"><option value="">${en ? "Select" : "Seçin"}</option>${all.map((e) => `<option value="${e}" ${b.entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                    </label>
+                    <div class="g2">
+                      <label class="fld">${en ? "Icon" : "İkon"}<input type="text" data-b="${i}" data-bk="icon" id="bic_${i}" value="${b.icon || ""}" placeholder="mdi:battery" /></label>
+                      <label class="fld">${en ? "Color (empty = auto)" : "Renk (boş = otomatik)"}<input type="text" data-b="${i}" data-bk="color" value="${b.color || ""}" placeholder="#10B981" /></label>
+                    </div>
+                  </div>`
+                )
+                .join("")}
+              <button type="button" class="btn-sm pri" id="add_badge">+ ${en ? "Add Sub-Badge" : "Yeni Alt Rozet Ekle"}</button>
+            </div>
+          </details>
+        </div>
+      `;
+
+      ["entity", "name", "accent_color"].forEach((k) => {
+        this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
+      });
+      this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      bindChipSelector(this.shadowRoot, "pstate", () => selStates, (next) => this._emit({ display_states: next }));
+      this.shadowRoot.querySelectorAll("[data-b]").forEach((el) => {
+        el.onchange = (e) => {
+          const idx = Number(el.dataset.b);
+          const bk = el.dataset.bk;
+          const next = badges.map((b, i) => (i === idx ? Object.assign({}, b, { [bk]: e.target.value }) : b));
+          this._emit({ sub_badges: next });
+        };
+      });
+      badges.forEach((_, i) => {
+        const icEl = this.shadowRoot.getElementById(`bic_${i}`);
+        if (icEl) {
+          attachIconPicker(this.shadowRoot, icEl, (val) => {
+            const next = badges.map((b, idx) => (idx === i ? Object.assign({}, b, { icon: val }) : b));
+            this._emit({ sub_badges: next });
+          });
+        }
+      });
+      this.shadowRoot.querySelectorAll("[data-rm-b]").forEach((btn) => {
+        btn.onclick = () => this._emit({ sub_badges: badges.filter((_, i) => i !== Number(btn.dataset.rmB)), battery_entity: "" });
+      });
+      this.shadowRoot.getElementById("add_badge").onclick = () => {
+        this._emit({ sub_badges: [...badges, { entity: "", icon: "mdi:battery", color: "" }] });
+      };
+    }
+  }
   class FaewoxSelectCardEditor extends HTMLElement {
     constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; this._hass = null; }
     setConfig(c) { this._config = Object.assign(FaewoxSelectCard.getStubConfig(), c || {}); this._render(); }
@@ -2775,29 +3333,70 @@
     }
     _render() {
       const c = this._config || {};
+      const en = getLang(this._hass) === "en";
+      const items = Array.isArray(c.items) && c.items.length ? c.items : FaewoxMobileNavCard.getStubConfig().items;
       this.shadowRoot.innerHTML = `
-        <style>
-          .w { display: grid; gap: 11px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); color: var(--primary-text-color, #fff); font-family: inherit; }
-          label.f { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
-          input[type="text"] { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; color: #fff; font-size: 13px; width: 100%; box-sizing: border-box; }
-          .row { display: flex; align-items: center; gap: 8px; }
-          input[type="color"] { width: 42px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; padding: 3px; cursor: pointer; }
-          .chk { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
-        </style>
-        <div class="w">
-          <label class="chk"><input id="mobile_only" type="checkbox" ${c.mobile_only !== false ? "checked" : ""} /> Sadece Mobil / Tablet ekranlarda göster (≤768px)</label>
-          <label class="f">Aktif Sekme Rengi
-            <div class="row">
-              <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#DE541E"}" />
-              <input id="accent_color" type="text" value="${c.accent_color || "#DE541E"}" />
+        <style>${ACCORDION_CSS}</style>
+        <div class="wrap">
+          <details class="acc" open>
+            <summary>${en ? "1. Footer Behavior & Color" : "1. Alt Menü Görünümü & Renk"}</summary>
+            <div class="acc-body">
+              <label class="chk"><input id="mobile_only" type="checkbox" ${c.mobile_only !== false ? "checked" : ""} /> ${en ? "Show only on Mobile / Tablet (≤768px)" : "Sadece Mobil / Tablet ekranlarda göster (≤768px)"}</label>
+              <label class="fld">${en ? "Active Tab Color" : "Aktif Sekme Rengi"}
+                <div class="row">
+                  <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#DE541E"}" />
+                  <input id="accent_color" type="text" value="${c.accent_color || "#DE541E"}" />
+                </div>
+              </label>
             </div>
-          </label>
-          <div style="font-size:11.5px;color:#8B919A">Sekme listesini (items) YAML editörden özelleştirebilirsin: name, icon, path (#popup veya /sayfa).</div>
+          </details>
+          <details class="acc" open>
+            <summary>${en ? `2. Navigation Tabs (${items.length})` : `2. Alt Menü Sekmeleri (${items.length})`}</summary>
+            <div class="acc-body">
+              ${items
+                .map(
+                  (it, i) => `
+                  <div class="sub-box">
+                    <div class="sub-hd"><span>#${i + 1} · ${it.name || "Tab"}</span><button type="button" class="btn-sm del" data-rm-tab="${i}">× ${en ? "Remove" : "Sil"}</button></div>
+                    <div class="g2">
+                      <label class="fld">${en ? "Name" : "Ad"}<input type="text" data-tab="${i}" data-tk="name" value="${it.name || ""}" /></label>
+                      <label class="fld">${en ? "Path (#popup or /url)" : "Yol (#popup veya /sayfa)"}<input type="text" data-tab="${i}" data-tk="path" value="${it.path || ""}" /></label>
+                    </div>
+                    <label class="fld">${en ? "Icon" : "İkon"}<input type="text" data-tab="${i}" data-tk="icon" id="tic_${i}" value="${it.icon || ""}" placeholder="mdi:home" /></label>
+                  </div>`
+                )
+                .join("")}
+              <button type="button" class="btn-sm pri" id="add_tab">+ ${en ? "Add Tab" : "Yeni Sekme Ekle"}</button>
+            </div>
+          </details>
         </div>
       `;
       this.shadowRoot.getElementById("mobile_only").onchange = (e) => this._emit({ mobile_only: e.target.checked });
       this.shadowRoot.getElementById("accent_color").onchange = (e) => this._emit({ accent_color: e.target.value });
       this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      this.shadowRoot.querySelectorAll("[data-tab]").forEach((el) => {
+        el.onchange = (e) => {
+          const idx = Number(el.dataset.tab);
+          const tk = el.dataset.tk;
+          const next = items.map((it, i) => (i === idx ? Object.assign({}, it, { [tk]: e.target.value }) : it));
+          this._emit({ items: next });
+        };
+      });
+      items.forEach((_, i) => {
+        const icEl = this.shadowRoot.getElementById(`tic_${i}`);
+        if (icEl) {
+          attachIconPicker(this.shadowRoot, icEl, (val) => {
+            const next = items.map((it, idx) => (idx === i ? Object.assign({}, it, { icon: val }) : it));
+            this._emit({ items: next });
+          });
+        }
+      });
+      this.shadowRoot.querySelectorAll("[data-rm-tab]").forEach((btn) => {
+        btn.onclick = () => this._emit({ items: items.filter((_, i) => i !== Number(btn.dataset.rmTab)) });
+      });
+      this.shadowRoot.getElementById("add_tab").onclick = () => {
+        this._emit({ items: [...items, { name: "Yeni", icon: "mdi:star", path: "/dashboard-evim/0" }] });
+      };
     }
   }
 

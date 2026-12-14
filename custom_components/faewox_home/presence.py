@@ -82,6 +82,15 @@ class PresenceBatteryManager:
                 return True
         return False
 
+    def _is_en(self) -> bool:
+        lang = str(self.store.data.get("language", "auto")).lower()
+        if lang == "en":
+            return True
+        if lang == "tr":
+            return False
+        ha_lang = str(getattr(self.hass.config, "language", "tr") or "tr").lower()
+        return ha_lang.startswith("en")
+
     async def _async_notify(
         self,
         services: list[str],
@@ -146,10 +155,13 @@ class PresenceBatteryManager:
                         blocking=False,
                     )
                 if pcfg.get("notify_on_leave", True):
+                    en = self._is_en()
                     await self._async_notify(
                         notify_svcs,
-                        "Evden Çıkıldı",
-                        f"{who} evden çıktı; seçili cihazlar güncellendi.",
+                        "Left Home" if en else "Evden Çıkıldı",
+                        f"{who} left home; selected devices updated."
+                        if en
+                        else f"{who} evden çıktı; seçili cihazlar güncellendi.",
                     )
 
         # Someone arrived home
@@ -175,10 +187,11 @@ class PresenceBatteryManager:
                     blocking=False,
                 )
             if pcfg.get("notify_on_arrive", True):
+                en = self._is_en()
                 await self._async_notify(
                     notify_svcs,
-                    "Eve Gelindi",
-                    f"Hoş geldin {who}!",
+                    "Arrived Home" if en else "Eve Gelindi",
+                    f"Welcome home {who}!" if en else f"Hoş geldin {who}!",
                 )
 
     @callback
@@ -199,10 +212,13 @@ class PresenceBatteryManager:
         if persons and self._anyone_home(persons):
             return
         door_name = new_st.attributes.get("friendly_name") or new_st.entity_id
+        en = self._is_en()
         await self._async_notify(
             pcfg.get("notify_services", []),
-            "ALARM · Güvenlik Uyarısı",
-            f"Evde kimse yokken {door_name} açıldı!",
+            "ALARM · Security Alert" if en else "ALARM · Güvenlik Uyarısı",
+            f"{door_name} was opened while nobody is home!"
+            if en
+            else f"Evde kimse yokken {door_name} açıldı!",
             critical=bool(pcfg.get("door_alert_critical", True)),
         )
 
@@ -247,10 +263,13 @@ class PresenceBatteryManager:
             return []
         if not force and not bcfg.get("enabled"):
             return self.low_batteries
-        lines = [f"• {b['name']}: %{b['level']}" for b in self.low_batteries]
+        lines = [f"• {b['name']}: {b['level']}%" if self._is_en() else f"• {b['name']}: %{b['level']}" for b in self.low_batteries]
+        en = self._is_en()
         await self._async_notify(
             bcfg.get("notify_services", []),
-            f"Düşük Pil Uyarısı ({len(self.low_batteries)} cihaz)",
+            f"Low Battery Alert ({len(self.low_batteries)} devices)"
+            if en
+            else f"Düşük Pil Uyarısı ({len(self.low_batteries)} cihaz)",
             "\n".join(lines),
         )
         return self.low_batteries

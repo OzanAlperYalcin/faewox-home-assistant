@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "faewox_home"
-VERSION = "1.4.0"
+VERSION = "2.0.0"
 
 STORAGE_KEY = f"{DOMAIN}.config"
 STORAGE_VERSION = 1
@@ -71,6 +71,7 @@ APPLIANCE_PRESETS: dict[str, dict[str, float | str]] = {
 }
 
 DEFAULT_CONFIG: dict = {
+    "language": "auto",
     "appliances": [],
     "combi": {
         "enabled": False,
@@ -94,10 +95,13 @@ DEFAULT_CONFIG: dict = {
         "persons": [],
         "notify_services": [],
         "leave_turn_off": [],
+        "leave_turn_on": [],
         "arrive_turn_on": [],
+        "arrive_turn_off": [],
         "arrive_only_after_sunset": False,
         "notify_on_leave": True,
         "notify_on_arrive": True,
+        "door_alert_critical": True,
         "door_alert_enabled": False,
         "door_sensors": [],
     },
