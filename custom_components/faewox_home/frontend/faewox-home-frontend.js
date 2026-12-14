@@ -2616,19 +2616,94 @@
       this._open = false;
       this._optimistic = null;
       this._onDocClick = (e) => {
-        if (this._open && !e.composedPath().includes(this)) {
-          this._open = false;
-          this._render(true);
+        if (this._open && !e.composedPath().includes(this) && (!this._portal || !e.composedPath().includes(this._portal))) {
+          this._closePortal();
         }
       };
+      this._onKey = (e) => {
+        if (e.key === "Escape" && this._open) this._closePortal();
+      };
+    }
+
+    _closePortal() {
+      this._open = false;
+      if (this._portal) {
+        this._portal.remove();
+        this._portal = null;
+      }
+      this._render(true);
+    }
+
+    _openPortal(opts, cur, liveHex, cache) {
+      if (this._portal) {
+        this._portal.remove();
+        this._portal = null;
+      }
+      const c = this._config || {};
+      const trig = this.shadowRoot.getElementById("trig");
+      if (!trig) return;
+      const rect = trig.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const spaceAbove = rect.top - 12;
+      const openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
+      const maxH = Math.max(120, Math.min(260, openUp ? spaceAbove : spaceBelow));
+
+      const portal = document.createElement("div");
+      portal.style.cssText = `
+        position: fixed; z-index: 99999; left: ${Math.max(8, rect.left)}px; width: ${Math.min(window.innerWidth - 16, rect.width)}px;
+        ${openUp ? `bottom: ${window.innerHeight - rect.top + 6}px;` : `top: ${rect.bottom + 6}px;`}
+        max-height: ${maxH}px; overflow-y: auto; box-sizing: border-box;
+        background: #141519; border: 1px solid rgba(255,255,255,.16); border-radius: 14px;
+        padding: 6px; display: grid; gap: 4px; box-shadow: 0 18px 44px rgba(0,0,0,.78);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      `;
+      portal.innerHTML = opts
+        .map((o) => {
+          const oc = c.accent_color || this._optionColor(o, o === cur, liveHex, cache);
+          const active = o === cur;
+          return `<button type="button" data-opt="${o.replace(/"/g, "&quot;")}" style="
+            width:100%; border:1px solid ${active ? oc + "88" : oc + "33"}; border-radius:10px; padding:8px 10px;
+            background:${active ? oc + "36" : oc + "1a"}; color:#ECEDEE; font-size:13px; font-weight:600;
+            display:flex; align-items:center; justify-content:space-between; gap:8px; cursor:pointer; text-align:left;
+          ">
+            <span style="display:inline-flex;align-items:center;gap:8px;min-width:0">
+              <span style="width:10px;height:10px;border-radius:50%;flex:none;background:${oc};box-shadow:0 0 8px ${oc}"></span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${o}</span>
+            </span>
+            ${active ? `<span style="font-size:12px;font-weight:800;color:${oc}">✓</span>` : ""}
+          </button>`;
+        })
+        .join("");
+
+      portal.querySelectorAll("[data-opt]").forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const chosen = btn.dataset.opt;
+          this._optimistic = chosen;
+          this._closePortal();
+          if (this._hass && c.entity) {
+            const domain = c.entity.split(".")[0];
+            this._hass.callService(domain, "select_option", { entity_id: c.entity, option: chosen });
+          }
+        };
+      });
+
+      document.body.appendChild(portal);
+      this._portal = portal;
     }
 
     connectedCallback() {
       document.addEventListener("click", this._onDocClick, true);
+      document.addEventListener("keydown", this._onKey, true);
     }
 
     disconnectedCallback() {
       document.removeEventListener("click", this._onDocClick, true);
+      document.removeEventListener("keydown", this._onKey, true);
+      if (this._portal) {
+        this._portal.remove();
+        this._portal = null;
+      }
     }
 
     static getConfigElement() {
@@ -2773,40 +2848,20 @@
               </span>
               <span class="chev">▼</span>
             </button>
-            <div class="menu" id="menu">
-              ${opts
-                .map((o) => {
-                  const oc = c.accent_color || this._optionColor(o, o === cur, liveHex, cache);
-                  const active = o === cur;
-                  return `<button type="button" class="opt" data-opt="${o.replace(/"/g, "&quot;")}" style="background:${active ? oc + "36" : oc + "1a"};border-color:${active ? oc + "88" : oc + "33"}">
-                    <span class="opt-l"><span class="dot" style="background:${oc};color:${oc}"></span><span>${o}</span></span>
-                    ${active ? `<span class="chk" style="color:${oc}">✓</span>` : ""}
-                  </button>`;
-                })
-                .join("")}
-            </div>
           </div>
         </div>
       `;
 
       this.shadowRoot.getElementById("trig").onclick = (e) => {
         e.stopPropagation();
-        this._open = !this._open;
-        this._render(true);
-      };
-      this.shadowRoot.querySelectorAll("[data-opt]").forEach((btn) => {
-        btn.onclick = (e) => {
-          e.stopPropagation();
-          const chosen = btn.dataset.opt;
-          this._optimistic = chosen;
-          this._open = false;
+        if (this._open) {
+          this._closePortal();
+        } else {
+          this._open = true;
           this._render(true);
-          if (this._hass && c.entity) {
-            const domain = c.entity.split(".")[0];
-            this._hass.callService(domain, "select_option", { entity_id: c.entity, option: chosen });
-          }
-        };
-      });
+          this._openPortal(opts, cur, liveHex, cache);
+        }
+      };
     }
   }
 
@@ -3216,11 +3271,14 @@
     }
 
     connectedCallback() {
+      STORE.listeners.add(this._onNav);
+      loadIcons();
       window.addEventListener("hashchange", this._onNav);
       window.addEventListener("popstate", this._onNav);
     }
 
     disconnectedCallback() {
+      STORE.listeners.delete(this._onNav);
       window.removeEventListener("hashchange", this._onNav);
       window.removeEventListener("popstate", this._onNav);
     }
@@ -3234,7 +3292,7 @@
         mobile_only: true,
         accent_color: "#DE541E",
         items: [
-          { name: "Evim", icon: "mdi:home", path: "/dashboard-evim/0" },
+          { name: "Evim", icon: "faewox:home", path: "/dashboard-evim/0" },
           { name: "Prizler", icon: "faewox:power-strip", path: "#prizler" },
           { name: "Piller", icon: "faewox:battery-charging", path: "#pilli-cihazlar" },
           { name: "TV", icon: "faewox:tv-ambient-sync", path: "#tv-unitesi" },
