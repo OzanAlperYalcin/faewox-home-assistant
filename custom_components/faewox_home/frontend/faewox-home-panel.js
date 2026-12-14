@@ -1310,8 +1310,10 @@
           <div class="g2">
             <div><div class="sec-lbl" style="margin-top:0">Kişiler</div>${this._chipPickerHtml("p_persons", personItems, p.persons)}</div>
             <div><div class="sec-lbl" style="margin-top:0">Bildirim Cihazları</div>${this._chipPickerHtml("p_notify", notifyItems, p.notify_services)}</div>
-            <div><div class="sec-lbl">Evden Çıkınca Kapatılacaklar</div>${this._chipPickerHtml("p_off", devItems, p.leave_turn_off, "Cihaz ara...")}</div>
-            <div><div class="sec-lbl">Eve Gelince Açılacaklar</div>${this._chipPickerHtml("p_on", devItems, p.arrive_turn_on, "Cihaz ara...")}</div>
+            <div><div class="sec-lbl">Evden Çıkınca Kapatılacaklar</div>${this._chipPickerHtml("p_off", devItems, p.leave_turn_off || [], "Cihaz ara...")}</div>
+            <div><div class="sec-lbl">Evden Çıkınca Açılacaklar (Kamera/Priz)</div>${this._chipPickerHtml("p_lon", devItems, p.leave_turn_on || [], "Cihaz ara...")}</div>
+            <div><div class="sec-lbl">Eve Gelince Açılacaklar</div>${this._chipPickerHtml("p_on", devItems, p.arrive_turn_on || [], "Cihaz ara...")}</div>
+            <div><div class="sec-lbl">Eve Gelince Kapatılacaklar</div>${this._chipPickerHtml("p_aoff", devItems, p.arrive_turn_off || [], "Cihaz ara...")}</div>
           </div>
           <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--ln)">
             <div style="margin-bottom:8px">${this._tgHtml("p-door-en", "Ev boşken kapı açılırsa acil bildirim gönder", Boolean(p.door_alert_enabled))}</div>
@@ -1345,8 +1347,10 @@
       el.querySelector("#b-time").onchange = (e) => { b.check_time = e.target.value; this._markDirty(); };
       this._bindChipPicker(el, "p_persons", () => p.persons, (v) => (p.persons = v));
       this._bindChipPicker(el, "p_notify", () => p.notify_services, (v) => (p.notify_services = v));
-      this._bindChipPicker(el, "p_off", () => p.leave_turn_off, (v) => (p.leave_turn_off = v));
-      this._bindChipPicker(el, "p_on", () => p.arrive_turn_on, (v) => (p.arrive_turn_on = v));
+      this._bindChipPicker(el, "p_off", () => p.leave_turn_off || [], (v) => (p.leave_turn_off = v));
+      this._bindChipPicker(el, "p_lon", () => p.leave_turn_on || [], (v) => (p.leave_turn_on = v));
+      this._bindChipPicker(el, "p_on", () => p.arrive_turn_on || [], (v) => (p.arrive_turn_on = v));
+      this._bindChipPicker(el, "p_aoff", () => p.arrive_turn_off || [], (v) => (p.arrive_turn_off = v));
       this._bindChipPicker(el, "p_doors", () => p.door_sensors, (v) => (p.door_sensors = v));
       this._bindChipPicker(el, "b_notify", () => b.notify_services, (v) => (b.notify_services = v));
       el.querySelector("#b-check").onclick = async () => {

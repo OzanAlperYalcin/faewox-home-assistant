@@ -2675,7 +2675,7 @@
         mobile_only: true,
         accent_color: "#DE541E",
         items: [
-          { name: "Evim", icon: "faewox:home-automation", path: "/dashboard-evim/0" },
+          { name: "Evim", icon: "mdi:home", path: "/dashboard-evim/0" },
           { name: "Prizler", icon: "faewox:power-strip", path: "#prizler" },
           { name: "Piller", icon: "faewox:battery-charging", path: "#pilli-cihazlar" },
           { name: "TV", icon: "faewox:tv-ambient-sync", path: "#tv-unitesi" },
