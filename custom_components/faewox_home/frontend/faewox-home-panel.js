@@ -3,7 +3,7 @@
   // Ensure frontend bundle (Clock/Weather + Light Tile + 1,751 colored icons) is always loaded even on cold /faewox-home loads
   if (!window.__FAEWOX_FRONTEND_LOADED && !document.querySelector('script[data-faewox-fe]')) {
     const s = document.createElement("script");
-    s.src = "/faewox_home/faewox-home-frontend.js?v=0.8.0";
+    s.src = "/faewox_home/faewox-home-frontend.js?v=1.0.0";
     s.dataset.faewoxFe = "1";
     s.onload = () => window.dispatchEvent(new CustomEvent("faewox-frontend-ready"));
     document.head.appendChild(s);
@@ -362,9 +362,9 @@
             --bg: #0B0C0E; --s1: #131417; --s2: #18191D; --s3: #1F2125; --s4: #272A2F; --s5: #30333A;
             --ln: rgba(255,255,255,.06); --ln2: rgba(255,255,255,.10); --ln3: rgba(255,255,255,.18);
             --tx: #ECEDEE; --tx2: #B3B7BE; --mu: #7C818A;
-            --ac: #22E6F5; --ac2: #D946EF;
-            --acs: rgba(34,230,245,.12); --acl: rgba(34,230,245,.48); --actx: #071316;
-            --tint: #111A1E;
+            --ac: #DE541E; --ac2: #D6D6B1;
+            --acs: rgba(222,84,30,.14); --acl: rgba(222,84,30,.52); --actx: #FFF7F4;
+            --tint: #1E1411;
             --red: #EE6A5F; --reds: rgba(238,106,95,.12);
             --grn: #2DD4A7; --grns: rgba(45,212,167,.13);
             --r1: 22px; --r2: 14px; --r3: 10px;
@@ -1390,7 +1390,27 @@
                 <button class="btn pri" data-capture="${idx}">📸 Kaydet</button>
               </div>
             </div>
-            <div class="sec-lbl">Dahil Işıklar &amp; WLED Presetleri</div>
+            <div class="sec-lbl">1. Odadaki Işıkların Rengini &amp; Parlaklığını Hızlıca Ayarla (Anlık Uygular)</div>
+            <div class="row" style="margin-bottom:12px;background:var(--s2);padding:10px 12px;border-radius:12px;border:1px solid var(--ln)">
+              <span class="mu">Hızlı Renk:</span>
+              ${[
+                ["#FF4848", "255,72,72"],
+                ["#DE541E", "222,84,30"],
+                ["#F59E0B", "245,158,11"],
+                ["#10B981", "16,185,129"],
+                ["#38BDF8", "56,189,248"],
+                ["#A855F7", "168,85,247"],
+                ["#FFF1E0", "255,241,224"],
+              ]
+                .map(
+                  ([hx, rgb]) =>
+                    `<button type="button" data-qcol-room="${idx}" data-qrgb="${rgb}" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.22);background:${hx};cursor:pointer" title="Seçili ışıklara uygula"></button>`
+                )
+                .join("")}
+              <input type="color" data-qpick-room="${idx}" value="#DE541E" style="width:32px;height:28px;border:none;background:none;cursor:pointer" title="Özel renk seç" />
+              <span class="mu" style="margin-left:auto">Sonra sağ üstten sahne adı yazıp <b>📸 Kaydet</b>'e bas</span>
+            </div>
+            <div class="sec-lbl">2. Dahil Işıklar &amp; WLED Presetleri</div>
             ${this._chipPickerHtml(`room_ent_${idx}`, lightItems, r.entities, "Işık veya WLED ara...")}
             ${
               (r.scenes || []).length
@@ -1443,6 +1463,27 @@
         };
       });
       el.querySelectorAll("[data-recap-room]").forEach((b) => { b.onclick = () => doCapture(Number(b.dataset.recapRoom), b.dataset.recapName); });
+      el.querySelectorAll("[data-qcol-room]").forEach((b) => {
+        b.onclick = () => {
+          const room = cfg.rooms[Number(b.dataset.qcolRoom)];
+          const rgb = b.dataset.qrgb.split(",").map(Number);
+          const lights = (room.entities || []).filter((e) => e.startsWith("light."));
+          if (!lights.length) return this._toast("Önce ışık seçin");
+          this._hass.callService("light", "turn_on", { entity_id: lights, rgb_color: rgb });
+          this._toast("Renk odadaki ışıklara uygulandı — şimdi 📸 Kaydet diyebilirsin");
+        };
+      });
+      el.querySelectorAll("[data-qpick-room]").forEach((inp) => {
+        inp.onchange = (e) => {
+          const room = cfg.rooms[Number(inp.dataset.qpickRoom)];
+          const hex = e.target.value;
+          const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+          const lights = (room.entities || []).filter((x) => x.startsWith("light."));
+          if (!m || !lights.length) return;
+          this._hass.callService("light", "turn_on", { entity_id: lights, rgb_color: [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] });
+          this._toast("Özel renk uygulandı — şimdi 📸 Kaydet diyebilirsin");
+        };
+      });
       el.querySelectorAll("[data-act-scene]").forEach((b) => {
         b.onclick = async () => {
           await this._hass.callWS({ type: "faewox_home/activate_scene", room_id: b.dataset.actRoom, scene_name: b.dataset.actScene });

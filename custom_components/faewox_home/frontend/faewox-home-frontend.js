@@ -869,6 +869,15 @@
       return 2;
     }
 
+    getGridOptions() {
+      return {
+        columns: 3,
+        min_columns: 2,
+        rows: 2,
+        min_rows: 2,
+      };
+    }
+
     _detectMode() {
       const cfg = this._config;
       if (cfg.mode && cfg.mode !== "auto") return cfg.mode;
@@ -1001,7 +1010,7 @@
             statusText = `${isOpen ? "Açık" : "Kapalı"}${rt ? ` · ${rt}` : ""}`;
             if (cfg.secondary_entity && this._hass?.states[cfg.secondary_entity]) {
               const secOn = this._hass.states[cfg.secondary_entity].state === "on";
-              badgeHtml = `<span class="bdg ${secOn ? "heat" : ""}">${secOn ? "Hareket" : "Sakin"}</span>`;
+              badgeHtml = `<span class="bdg-ic ${secOn ? "motion-on" : ""}" title="${secOn ? "Hareket Algılandı" : "Hareket Yok"}"><ha-icon icon="${secOn ? "mdi:motion-sensor" : "mdi:motion-sensor-off"}" style="--mdc-icon-size:15px"></ha-icon></span>`;
             }
           } else {
             statusText = st.state === "on" ? "Açık" : st.state === "off" ? "Kapalı" : st.state;
@@ -1031,12 +1040,20 @@
             75% { transform: rotate(270deg) scale(1.04); }
             100% { transform: rotate(360deg) scale(1); }
           }
+          @keyframes faewox-pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.12); opacity: 0.78; }
+          }
+          @keyframes faewox-glow-breathe {
+            0%, 100% { filter: drop-shadow(0 0 4px rgba(255,255,255,0.18)); }
+            50% { filter: drop-shadow(0 0 11px rgba(255,255,255,0.45)); }
+          }
           .tile {
             position: relative; height: 100%; box-sizing: border-box;
             user-select: none; -webkit-user-select: none; cursor: pointer;
             background: ${bgCol}; border: 1.5px solid ${borderCol}; border-radius: 18px;
-            padding: 14px 10px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-            gap: 6px; text-align: center; min-height: 108px; transition: transform .12s, border-color .2s, background .2s;
+            padding: 12px 8px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 5px; text-align: center; min-height: 98px; transition: transform .12s, border-color .2s, background .2s;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
           }
           .tile:hover { border-color: rgba(255,255,255,0.22); }
@@ -1045,14 +1062,21 @@
             position: absolute; top: 8px; right: 8px; font-size: 10px; font-weight: 700;
             padding: 2px 7px; border-radius: 99px; background: rgba(255,255,255,.08); color: #B3B7BE;
           }
-          .bdg.run { background: rgba(34,230,245,.2); color: #22E6F5; }
+          .bdg-ic {
+            position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%;
+            display: grid; place-items: center; background: rgba(255,255,255,.06); color: #64748B;
+          }
+          .bdg-ic.motion-on {
+            background: rgba(222,84,30,.22); color: #DE541E; animation: faewox-pulse 1.3s ease-in-out infinite;
+          }
+          .bdg.run { background: rgba(245,158,11,.22); color: #FBBF24; }
           .bdg.done { background: rgba(45,212,167,.22); color: #2DD4A7; }
-          .bdg.heat { background: rgba(251,146,60,.22); color: #FB923C; }
-          .bdg.warn { background: rgba(245,158,11,.22); color: #FBBF24; }
+          .bdg.heat { background: rgba(222,84,30,.22); color: #DE541E; }
+          .bdg.warn { background: rgba(245,158,11,.22); color: #FBBF24; animation: faewox-pulse 1.8s ease-in-out infinite; }
           .ic {
-            width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
+            width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;
             filter: ${active ? "none" : "grayscale(1) opacity(0.55)"}; transition: filter .2s;
-            ${spin ? "animation: faewox-drum-spin 1.8s linear infinite;" : ""}
+            ${spin ? "animation: faewox-drum-spin 1.8s linear infinite;" : active && mode === "light" ? "animation: faewox-glow-breathe 3.2s ease-in-out infinite;" : ""}
           }
           .ic svg { width: 100%; height: 100%; display: block; }
           .nm { font-size: 13px; font-weight: 600; color: ${active ? "#ECEDEE" : "#9AA0A6"}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -1272,26 +1296,38 @@
       this.shadowRoot.innerHTML = `
         <style>
           :host { display: block; }
+          @keyframes kombi-idle-breathe {
+            0%, 100% { border-color: rgba(255,255,255,0.08); box-shadow: inset 0 0 24px rgba(148,163,184,0.03); }
+            50% { border-color: rgba(214,214,177,0.22); box-shadow: inset 0 0 32px rgba(214,214,177,0.07); }
+          }
           .card {
-            background: radial-gradient(circle at 50% 35%, ${on ? col + "22" : "rgba(255,255,255,0.02)"}, #131417 68%);
-            border: 1px solid ${on ? col + "55" : "rgba(255,255,255,.07)"};
+            background: linear-gradient(155deg, ${on ? col + "22" : "rgba(214,214,177,0.05)"} 0%, #131417 58%);
+            border: 1px solid ${on ? col + "66" : "rgba(255,255,255,.09)"};
             border-radius: 22px; padding: 16px 18px;
+            ${!on ? "animation: kombi-idle-breathe 4.5s ease-in-out infinite;" : ""}
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
             color: #ECEDEE;
           }
           .hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-          .nm { font-size: 14px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
-          .dot { width: 8px; height: 8px; border-radius: 50%; background: ${col}; box-shadow: ${on ? `0 0 10px ${col}` : "none"}; }
+          .lhd { display: flex; align-items: center; gap: 10px; }
+          .icb {
+            width: 38px; height: 38px; border-radius: 12px;
+            background: ${on ? col + "22" : "rgba(255,255,255,0.06)"};
+            border: 1px solid ${on ? col + "55" : "rgba(255,255,255,0.1)"};
+            display: grid; place-items: center; color: ${on ? col : "#9AA0A6"};
+          }
+          .nm { font-size: 14px; font-weight: 700; }
+          .sub-nm { font-size: 11px; color: #8B919A; }
           .pwr {
-            height: 28px; padding: 0 12px; border-radius: 99px; border: 1px solid ${on ? col + "77" : "rgba(255,255,255,.12)"};
-            background: ${on ? col + "24" : "#1B1D22"}; color: ${on ? col : "#9AA0A6"};
+            height: 30px; padding: 0 13px; border-radius: 99px; border: 1px solid ${on ? col + "77" : "rgba(255,255,255,.14)"};
+            background: ${on ? col + "24" : "#1B1D22"}; color: ${on ? col : "#B3B7BE"};
             font-size: 12px; font-weight: 700; cursor: pointer;
           }
-          .dial { position: relative; width: 176px; height: 158px; margin: 2px auto 6px; cursor: pointer; }
+          .dial { position: relative; width: 172px; height: 152px; margin: 2px auto 6px; cursor: pointer; }
           .dial svg { width: 100%; height: 100%; display: block; }
           .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-top: 8px; }
-          .mode-txt { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: ${col}; font-weight: 700; }
-          .tgt { font-size: 36px; font-weight: 800; line-height: 1.05; letter-spacing: -1px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+          .mode-txt { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: ${on ? col : "#8B919A"}; font-weight: 700; }
+          .tgt { font-size: 35px; font-weight: 800; line-height: 1.05; letter-spacing: -1px; font-variant-numeric: tabular-nums; margin-top: 2px; }
           .cur { font-size: 12px; color: #9AA0A6; margin-top: 2px; }
           .ctrl { display: grid; grid-template-columns: 44px 1fr 1fr 44px; gap: 7px; margin-top: 4px; }
           .btn {
@@ -1305,7 +1341,13 @@
         </style>
         <div class="card">
           <div class="hd">
-            <span class="nm"><span class="dot"></span>${name}</span>
+            <div class="lhd">
+              <div class="icb"><ha-icon icon="mdi:fire" style="--mdc-icon-size:20px"></ha-icon></div>
+              <div>
+                <div class="nm">${name}</div>
+                <div class="sub-nm">${on ? (heating ? "Isıtma devrede" : "Beklemede") : "Kapalı · Hazır"}</div>
+              </div>
+            </div>
             <button class="pwr" id="pwr">${on ? "Açık" : "Kapalı"}</button>
           </div>
           <div class="dial" id="dial" title="Termostat detaylarını aç">
@@ -1396,6 +1438,15 @@
       return 2;
     }
 
+    getGridOptions() {
+      return {
+        columns: 3,
+        min_columns: 2,
+        rows: 2,
+        min_rows: 2,
+      };
+    }
+
     _render() {
       const cfg = this._config || {};
       const pSt = this._hass && cfg.power_entity ? this._hass.states[cfg.power_entity] : null;
@@ -1474,6 +1525,7 @@
 
   // =========================================================================
   // 3. Visual Window / Roller Blind Cover Card (`custom:faewox-cover-card`)
+  //    Supports invert_position (Reverse) + visual editor!
   // =========================================================================
   class FaewoxCoverCard extends HTMLElement {
     constructor() {
@@ -1483,13 +1535,17 @@
       this._hass = null;
     }
 
+    static getConfigElement() {
+      return document.createElement("faewox-cover-card-editor");
+    }
+
     static getStubConfig(hass) {
       const c = hass ? Object.keys(hass.states).find((e) => e.startsWith("cover.")) || "" : "";
-      return { entity: c, name: "Stor Perde" };
+      return { entity: c, name: "Stor Perde", invert_position: false };
     }
 
     setConfig(config) {
-      this._config = Object.assign({ entity: "", name: "" }, config || {});
+      this._config = Object.assign({ entity: "", name: "", invert_position: false }, config || {});
       this._render();
     }
 
@@ -1502,53 +1558,82 @@
       return 2;
     }
 
+    getGridOptions() {
+      return { columns: 12, min_columns: 6, rows: 2, min_rows: 2 };
+    }
+
     _render() {
       const cfg = this._config || {};
       const st = this._hass && cfg.entity ? this._hass.states[cfg.entity] : null;
       const a = (st && st.attributes) || {};
       const name = cfg.name || a.friendly_name || "Stor Perde";
-      const state = st ? st.state : "closed";
-      const pos = a.current_position != null ? Number(a.current_position) : state === "open" ? 100 : 0;
-      const shadePct = Math.max(8, Math.min(100, 100 - pos));
-      const stateTr = state === "open" ? `Açık · %${pos}` : state === "opening" ? "Açılıyor..." : state === "closing" ? "Kapanıyor..." : "Kapalı";
+      const inv = Boolean(cfg.invert_position);
+      const rawState = st ? st.state : "closed";
+      const rawPos = a.current_position != null ? Number(a.current_position) : rawState === "open" ? 100 : 0;
+      const openPct = inv ? Math.max(0, Math.min(100, 100 - rawPos)) : Math.max(0, Math.min(100, rawPos));
+      const closedPct = 100 - openPct;
+      const shadePct = Math.max(10, Math.min(100, closedPct));
+      const stateTr =
+        rawState === "opening"
+          ? inv ? "Kapanıyor..." : "Açılıyor..."
+          : rawState === "closing"
+          ? inv ? "Açılıyor..." : "Kapanıyor..."
+          : openPct <= 2
+          ? "Kapalı"
+          : openPct >= 98
+          ? "Tam Açık"
+          : `%${openPct} Açık · %${closedPct} Kapalı`;
 
       this.shadowRoot.innerHTML = `
         <style>
           :host { display: block; }
           .card {
-            background: #131417; border: 1px solid rgba(255,255,255,.07);
-            border-radius: 20px; padding: 14px 16px;
+            background: linear-gradient(155deg, rgba(214,214,177,0.08) 0%, #131417 55%);
+            border: 1px solid rgba(214,214,177,0.18);
+            border-radius: 22px; padding: 15px 17px;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
-            color: #ECEDEE; display: flex; align-items: center; gap: 14px;
+            color: #ECEDEE; display: flex; align-items: center; gap: 15px;
           }
           .win {
-            width: 58px; height: 68px; border-radius: 10px; border: 2px solid #30333A;
-            background: linear-gradient(180deg, #1e3a5f 0%, #3b6998 65%, #d49a6a 100%);
+            width: 62px; height: 74px; border-radius: 12px; border: 2.5px solid #3F3F37;
+            background: linear-gradient(180deg, #1b365d 0%, #3d72a4 58%, #e2a76f 100%);
             position: relative; overflow: hidden; flex: none; cursor: pointer;
+            box-shadow: inset 0 0 12px rgba(0,0,0,.35);
+          }
+          .win::after {
+            content: ""; position: absolute; inset: 0; pointer-events: none;
+            background: linear-gradient(135deg, rgba(255,255,255,.14) 0%, transparent 45%);
           }
           .shade {
             position: absolute; top: 0; left: 0; right: 0; height: ${shadePct}%;
-            background: repeating-linear-gradient(180deg, #2b2f38 0px, #2b2f38 5px, #23262e 5px, #23262e 7px);
+            background: repeating-linear-gradient(180deg, #27292f 0px, #27292f 6px, #1e2026 6px, #1e2026 8px);
             border-bottom: 3px solid #D6D6B1; transition: height .35s ease;
+            box-shadow: 0 3px 10px rgba(0,0,0,.45);
           }
           .info { flex: 1; min-width: 0; }
+          .hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
           .nm { font-size: 14px; font-weight: 700; }
-          .st { font-size: 12px; color: #9AA0A6; margin: 2px 0 10px; }
-          .btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+          .rev { font-size: 10px; padding: 2px 7px; border-radius: 99px; background: rgba(214,214,177,.12); color: #D6D6B1; font-weight: 600; }
+          .st { font-size: 12px; color: #9AA0A6; margin: 3px 0 11px; }
+          .btns { display: grid; grid-template-columns: 1fr 42px 1fr; gap: 7px; }
           .btn {
-            height: 32px; border-radius: 9px; border: 1px solid rgba(255,255,255,.09);
-            background: #1B1D22; color: #ECEDEE; font-size: 12px; font-weight: 600; cursor: pointer;
+            height: 34px; border-radius: 10px; border: 1px solid rgba(255,255,255,.1);
+            background: #1B1D22; color: #ECEDEE; font-size: 12.5px; font-weight: 600; cursor: pointer;
+            display: inline-flex; align-items: center; justify-content: center; gap: 4px;
           }
-          .btn:hover { background: #272A2F; }
+          .btn:hover { background: #272A2F; border-color: rgba(214,214,177,.35); }
         </style>
         <div class="card">
           <div class="win" id="win" title="Perde detayları"><div class="shade"></div></div>
           <div class="info">
-            <div class="nm">${name}</div>
+            <div class="hd">
+              <div class="nm">${name}</div>
+              ${inv ? `<span class="rev">Ters</span>` : ""}
+            </div>
             <div class="st">${stateTr}</div>
             <div class="btns">
               <button class="btn" id="open">▲ Aç</button>
-              <button class="btn" id="stop">■</button>
+              <button class="btn" id="stop" title="Durdur">■</button>
               <button class="btn" id="close">▼ Kapat</button>
             </div>
           </div>
@@ -1561,9 +1646,45 @@
       this.shadowRoot.getElementById("win").onclick = () => {
         if (cfg.entity) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: cfg.entity } }));
       };
-      this.shadowRoot.getElementById("open").onclick = () => call("open_cover");
+      this.shadowRoot.getElementById("open").onclick = () => call(inv ? "close_cover" : "open_cover");
       this.shadowRoot.getElementById("stop").onclick = () => call("stop_cover");
-      this.shadowRoot.getElementById("close").onclick = () => call("close_cover");
+      this.shadowRoot.getElementById("close").onclick = () => call(inv ? "open_cover" : "close_cover");
+    }
+  }
+
+  class FaewoxCoverCardEditor extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; this._hass = null; }
+    setConfig(c) { this._config = Object.assign({}, c || {}); this._render(); }
+    set hass(h) { this._hass = h; if (!this.shadowRoot.innerHTML) this._render(); }
+    _emit(p) {
+      this._config = Object.assign({}, this._config, p);
+      this.dispatchEvent(new CustomEvent("config-changed", { bubbles: true, composed: true, detail: { config: this._config } }));
+      this._render();
+    }
+    _render() {
+      const c = this._config || {};
+      const covers = this._hass ? Object.keys(this._hass.states).filter((e) => e.startsWith("cover.")).sort() : [];
+      this.shadowRoot.innerHTML = `
+        <style>
+          .w { display: grid; gap: 12px; padding: 8px 0; color: var(--primary-text-color, #fff); font-family: inherit; }
+          label.f { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
+          select, input[type="text"] { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; color: #fff; font-size: 13px; }
+          .chk { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+        </style>
+        <div class="w">
+          <label class="f">Perde Varlığı
+            <select id="entity">
+              <option value="">Seçin</option>
+              ${covers.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}
+            </select>
+          </label>
+          <label class="f">Ad<input id="name" type="text" value="${c.name || ""}" placeholder="Stor Perde" /></label>
+          <label class="chk"><input id="invert_position" type="checkbox" ${c.invert_position ? "checked" : ""} /> Yönü Ters Çevir (Reverse)</label>
+        </div>
+      `;
+      this.shadowRoot.getElementById("entity").onchange = (e) => this._emit({ entity: e.target.value });
+      this.shadowRoot.getElementById("name").onchange = (e) => this._emit({ name: e.target.value });
+      this.shadowRoot.getElementById("invert_position").onchange = (e) => this._emit({ invert_position: e.target.checked });
     }
   }
 
@@ -1665,15 +1786,15 @@
             display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
           }
           .spd {
-            background: #18191D; border: 1px solid rgba(255,255,255,.06); border-radius: 12px;
-            padding: 8px 11px; display: flex; align-items: center; justify-content: space-between; cursor: pointer;
+            background: #18191D; border: 1px solid rgba(255,255,255,.08); border-radius: 12px;
+            padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; gap: 6px;
           }
-          .spd .k { font-size: 11px; color: #8B919A; font-weight: 600; }
-          .spd .v { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+          .spd .k { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #B3B7BE; font-weight: 700; }
+          .spd .v { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
         </style>
         <div class="card">
           <div class="hd">
-            <span class="ttl">${cfg.title || "Sistem & Ağ"}</span>
+            <span class="ttl" style="display:inline-flex;align-items:center;gap:8px"><ha-icon icon="mdi:server-network" style="--mdc-icon-size:16px;color:#A855F7"></ha-icon>${cfg.title || "Sistem & Ağ"}</span>
             <span class="net-pill" id="ip"><span class="dot"></span>Keenetic · ${ip}</span>
           </div>
           <div class="grid">
@@ -1703,12 +1824,12 @@
               .join("")}
           </div>
           <div class="router">
-            <div class="spd" data-eid="${cfg.download_entity}" style="border-color:${dlCol}44">
-              <span class="k">↓ İndirme</span>
+            <div class="spd" data-eid="${cfg.download_entity}" style="border-color:${dlCol}55;background:${dlCol}12">
+              <span class="k"><ha-icon icon="mdi:arrow-down-bold-circle" style="--mdc-icon-size:18px;color:${dlCol}"></ha-icon>İndirme</span>
               <span class="v" style="color:${dlCol}">${dlVal.toFixed(1)} ${dlUnit}</span>
             </div>
-            <div class="spd" data-eid="${cfg.upload_entity}" style="border-color:${ulCol}44">
-              <span class="k">↑ Yükleme</span>
+            <div class="spd" data-eid="${cfg.upload_entity}" style="border-color:${ulCol}55;background:${ulCol}12">
+              <span class="k"><ha-icon icon="mdi:arrow-up-bold-circle" style="--mdc-icon-size:18px;color:${ulCol}"></ha-icon>Yükleme</span>
               <span class="v" style="color:${ulCol}">${ulVal.toFixed(1)} ${ulUnit}</span>
             </div>
           </div>
@@ -1725,18 +1846,141 @@
     }
   }
 
-  // Keep alias for backwards compatibility
+  // =========================================================================
+  // 5. Obsidian Person Card (`custom:faewox-person-card` — matches Ev Enerjisi!)
+  // =========================================================================
+  class FaewoxPersonCard extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; this._hass = null; }
+    static getStubConfig() { return { entity: "person.alper", battery_entity: "sensor.ozan_alper_iphoneu_battery_level" }; }
+    setConfig(c) { this._config = Object.assign({ entity: "", battery_entity: "", name: "" }, c || {}); this._render(); }
+    set hass(h) { this._hass = h; this._render(); }
+    getCardSize() { return 1; }
+    getGridOptions() { return { columns: 12, min_columns: 6, rows: 1, min_rows: 1 }; }
+    _render() {
+      const c = this._config || {};
+      const st = this._hass && c.entity ? this._hass.states[c.entity] : null;
+      const bSt = this._hass && c.battery_entity ? this._hass.states[c.battery_entity] : null;
+      const home = st && st.state === "home";
+      const name = c.name || st?.attributes?.friendly_name || "Kişi";
+      const pic = st?.attributes?.entity_picture;
+      const rt = st ? relTimeTr(st.last_changed) : "";
+      const bat = bSt && !Number.isNaN(Number(bSt.state)) ? Math.round(Number(bSt.state)) : null;
+      const batCol = bat == null ? "#9AA0A6" : bat <= 20 ? "#EF4444" : bat <= 45 ? "#F59E0B" : "#10B981";
+      const col = home ? "#10B981" : "#EF4444";
+
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host { display: block; }
+          .card {
+            background: linear-gradient(155deg, ${col}16 0%, #131417 55%);
+            border: 1px solid ${col}40; border-radius: 20px; padding: 12px 16px;
+            display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer;
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+            color: #ECEDEE;
+          }
+          .l { display: flex; align-items: center; gap: 12px; min-width: 0; }
+          .av {
+            width: 40px; height: 40px; border-radius: 12px; border: 2px solid ${col};
+            background: #1B1D22; overflow: hidden; display: grid; place-items: center; flex: none;
+          }
+          .av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+          .nm { font-size: 14.5px; font-weight: 700; line-height: 1.2; }
+          .st { font-size: 12px; color: #9AA0A6; margin-top: 2px; }
+          .st b { color: ${col}; }
+          .bat {
+            display: inline-flex; align-items: center; gap: 5px; padding: 6px 11px; border-radius: 11px;
+            background: #18191D; border: 1px solid ${batCol}44; color: ${batCol}; font-size: 12.5px; font-weight: 700; flex: none;
+          }
+        </style>
+        <div class="card" id="card">
+          <div class="l">
+            <div class="av">${pic ? `<img src="${pic}" alt="${name}"/>` : `<ha-icon icon="mdi:account" style="--mdc-icon-size:22px;color:${col}"></ha-icon>`}</div>
+            <div>
+              <div class="nm">${name}</div>
+              <div class="st"><b>${home ? "Evde" : "Dışarıda"}</b>${rt ? ` · ${rt}` : ""}</div>
+            </div>
+          </div>
+          ${bat != null ? `<div class="bat"><ha-icon icon="${bat <= 20 ? "mdi:battery-alert-variant-outline" : "mdi:battery"}" style="--mdc-icon-size:16px"></ha-icon>%${bat}</div>` : ""}
+        </div>
+      `;
+      this.shadowRoot.getElementById("card").onclick = () => {
+        if (c.entity) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: c.entity } }));
+      };
+    }
+  }
+
+  // =========================================================================
+  // 6. Obsidian Select Box Card (`custom:faewox-select-card` — matches Ev Enerjisi!)
+  // =========================================================================
+  class FaewoxSelectCard extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; this._hass = null; }
+    static getStubConfig() { return { entity: "input_select.cave_sahne_secici", name: "Cave Sahne", icon: "faewox:palette" }; }
+    setConfig(c) { this._config = Object.assign({ entity: "", name: "", icon: "faewox:palette" }, c || {}); this._render(); }
+    set hass(h) { this._hass = h; this._render(); }
+    getCardSize() { return 1; }
+    getGridOptions() { return { columns: 12, min_columns: 6, rows: 1, min_rows: 1 }; }
+    _render() {
+      const c = this._config || {};
+      const st = this._hass && c.entity ? this._hass.states[c.entity] : null;
+      const opts = (st && Array.isArray(st.attributes?.options) ? st.attributes.options : []).filter((o) => o && o !== "—");
+      const cur = st ? st.state : "";
+      const name = c.name || st?.attributes?.friendly_name || "Seçim";
+      const svg = resolveSvg(c.icon || "faewox:palette");
+
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host { display: block; }
+          .card {
+            background: #131417; border: 1px solid rgba(255,255,255,.08); border-radius: 20px; padding: 10px 14px;
+            display: flex; align-items: center; gap: 12px;
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+            color: #ECEDEE;
+          }
+          .ic { width: 38px; height: 38px; border-radius: 12px; background: rgba(222,84,30,.14); border: 1px solid rgba(222,84,30,.32); display: grid; place-items: center; flex: none; }
+          .ic svg { width: 22px; height: 22px; display: block; }
+          .mid { flex: 1; min-width: 0; display: grid; gap: 3px; }
+          .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: #8B919A; font-weight: 700; }
+          select {
+            width: 100%; height: 32px; border-radius: 9px; border: 1px solid rgba(255,255,255,.1);
+            background: #18191D; color: #ECEDEE; font-size: 13px; font-weight: 600; padding: 0 10px; outline: none; cursor: pointer;
+          }
+          select:focus { border-color: #DE541E; }
+        </style>
+        <div class="card">
+          <div class="ic">${svg || `<ha-icon icon="mdi:palette" style="--mdc-icon-size:20px;color:#DE541E"></ha-icon>`}</div>
+          <div class="mid">
+            <div class="lbl">${name}</div>
+            <select id="sel">
+              ${opts.map((o) => `<option value="${o}" ${o === cur ? "selected" : ""}>${o}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+      `;
+      this.shadowRoot.getElementById("sel").onchange = (e) => {
+        if (!this._hass || !c.entity) return;
+        const domain = c.entity.split(".")[0];
+        this._hass.callService(domain, "select_option", { entity_id: c.entity, option: e.target.value });
+      };
+    }
+  }
+
+  // Register all cards
   if (!customElements.get("faewox-thermostat-card")) customElements.define("faewox-thermostat-card", FaewoxThermostatCard);
   if (!customElements.get("faewox-energy-gauge-card")) customElements.define("faewox-energy-gauge-card", FaewoxEnergyGaugeCard);
   if (!customElements.get("faewox-cover-card")) customElements.define("faewox-cover-card", FaewoxCoverCard);
+  if (!customElements.get("faewox-cover-card-editor")) customElements.define("faewox-cover-card-editor", FaewoxCoverCardEditor);
   if (!customElements.get("faewox-system-hub-card")) customElements.define("faewox-system-hub-card", FaewoxSystemHubCard);
   if (!customElements.get("faewox-system-rings-card")) customElements.define("faewox-system-rings-card", class extends FaewoxSystemHubCard {});
+  if (!customElements.get("faewox-person-card")) customElements.define("faewox-person-card", FaewoxPersonCard);
+  if (!customElements.get("faewox-select-card")) customElements.define("faewox-select-card", FaewoxSelectCard);
 
   [
     { type: "faewox-thermostat-card", name: "Faewox Nest Kombi Kadranı", description: "270° sıcaklığa göre renk değiştiren kombi kadranı + Eko/Konfor", preview: true },
     { type: "faewox-energy-gauge-card", name: "Faewox Altın Enerji Kartı", description: "Sarı-altın anlık güç, kategori dağılımı, günlük ₺ ve EPDK sınırı", preview: true },
-    { type: "faewox-cover-card", name: "Faewox Görsel Perde Kartı", description: "Canlı pencere çizimli stor perde kontrolü (Aç/Durdur/Kapat)", preview: true },
-    { type: "faewox-system-hub-card", name: "Faewox Sistem & Keenetic Hub", description: "4 farklı renkli sistem halkası + dinamik renkli Keenetic hız şeridi", preview: true },
+    { type: "faewox-cover-card", name: "Faewox Görsel Perde Kartı", description: "Canlı pencere çizimli, yön tersleme (Reverse) destekli stor perde kartı", preview: true },
+    { type: "faewox-system-hub-card", name: "Faewox Sistem & Keenetic Hub", description: "4 farklı renkli sistem halkası + belirgin oklu dinamik Keenetic hız şeridi", preview: true },
+    { type: "faewox-person-card", name: "Faewox Kişi Kartı", description: "Obsidian uyumlu kişi + evde/dışarıda + pil kartı", preview: true },
+    { type: "faewox-select-card", name: "Faewox Seçim Kutusu", description: "Obsidian uyumlu sahne/seçim kutusu kartı", preview: true },
   ].forEach((meta) => {
     if (!window.customCards.some((c) => c.type === meta.type)) window.customCards.push(meta);
   });
