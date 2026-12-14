@@ -83,8 +83,17 @@ class PresenceBatteryManager:
         return False
 
     async def _async_notify(
-        self, services: list[str], title: str, message: str
+        self,
+        services: list[str],
+        title: str,
+        message: str,
+        critical: bool = False,
     ) -> None:
+        payload: dict[str, Any] = {"title": title, "message": message}
+        if critical:
+            payload["data"] = {
+                "push": {"sound": {"name": "default", "critical": 1, "volume": 1}}
+            }
         for svc in services:
             if not svc:
                 continue
@@ -95,7 +104,7 @@ class PresenceBatteryManager:
                 await self.hass.services.async_call(
                     domain,
                     name,
-                    {"title": title, "message": message},
+                    payload,
                     blocking=False,
                 )
             except Exception as err:  # noqa: BLE001
@@ -128,11 +137,19 @@ class PresenceBatteryManager:
                         {"entity_id": turn_off},
                         blocking=False,
                     )
+                turn_on = [e for e in pcfg.get("leave_turn_on", []) if e]
+                if turn_on:
+                    await self.hass.services.async_call(
+                        "homeassistant",
+                        "turn_on",
+                        {"entity_id": turn_on},
+                        blocking=False,
+                    )
                 if pcfg.get("notify_on_leave", True):
                     await self._async_notify(
                         notify_svcs,
                         "Evden Çıkıldı",
-                        f"{who} evden çıktı; seçili cihazlar kapatıldı.",
+                        f"{who} evden çıktı; seçili cihazlar güncellendi.",
                     )
 
         # Someone arrived home
@@ -147,6 +164,14 @@ class PresenceBatteryManager:
                     "homeassistant",
                     "turn_on",
                     {"entity_id": turn_on},
+                    blocking=False,
+                )
+            turn_off = [e for e in pcfg.get("arrive_turn_off", []) if e]
+            if turn_off:
+                await self.hass.services.async_call(
+                    "homeassistant",
+                    "turn_off",
+                    {"entity_id": turn_off},
                     blocking=False,
                 )
             if pcfg.get("notify_on_arrive", True):
@@ -176,8 +201,9 @@ class PresenceBatteryManager:
         door_name = new_st.attributes.get("friendly_name") or new_st.entity_id
         await self._async_notify(
             pcfg.get("notify_services", []),
-            "Güvenlik Uyarısı",
+            "ALARM · Güvenlik Uyarısı",
             f"Evde kimse yokken {door_name} açıldı!",
+            critical=bool(pcfg.get("door_alert_critical", True)),
         )
 
     def scan_batteries(self) -> list[dict[str, Any]]:

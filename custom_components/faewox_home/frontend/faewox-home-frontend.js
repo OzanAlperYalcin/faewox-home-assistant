@@ -52,6 +52,96 @@
   window.__FAEWOX_RESOLVE_SVG = resolveSvg;
   window.__FAEWOX_LOAD_ICONS = loadIcons;
 
+  // Global fuzzy icon autocomplete picker for all Faewox visual editors
+  function searchFaewoxIcons(query, limit = 24) {
+    const list = STORE.list || [];
+    const q = String(query || "")
+      .trim()
+      .toLowerCase()
+      .replace(/^(faewox|lhd|mdi):/, "");
+    if (!q) {
+      const featured = [
+        "lightbulb", "ceiling-light", "ceiling-plafonnier", "desk-backlight", "light-bars-monitor-sides",
+        "tv-ambient-sync", "strip-tv", "door", "washing-machine", "dishwasher", "power-strip",
+        "battery-charging", "palette", "clock-wall-smart", "gaming-desk-rgb", "speaker",
+        "home-automation", "thermometer", "fire", "snowflake", "motion-sensor", "shield-home",
+        "lightning-bolt", "router-wireless",
+      ];
+      const names = new Set(list.map((i) => i.name));
+      return featured.filter((n) => names.has(n)).slice(0, limit);
+    }
+    const tokens = q.split(/[\s\-_]+/).filter(Boolean);
+    const starts = [];
+    const contains = [];
+    for (const item of list) {
+      const n = item.name;
+      if (n.startsWith(q)) starts.push(n);
+      else if (tokens.every((t) => n.includes(t))) contains.push(n);
+      if (starts.length + contains.length >= limit * 2) break;
+    }
+    return starts.concat(contains).slice(0, limit);
+  }
+
+  function attachIconPicker(shadowRoot, inputEl, onPick) {
+    if (!inputEl || inputEl.__faewoxPickerBound) return;
+    inputEl.__faewoxPickerBound = true;
+    const hostWrap = document.createElement("div");
+    hostWrap.style.cssText = "position:relative;flex:1;min-width:0;";
+    inputEl.parentNode.insertBefore(hostWrap, inputEl);
+    hostWrap.appendChild(inputEl);
+
+    const drop = document.createElement("div");
+    drop.style.cssText =
+      "display:none;position:absolute;left:0;right:0;top:calc(100% + 5px);z-index:200;background:#141519;border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:6px;max-height:210px;overflow-y:auto;box-shadow:0 14px 32px rgba(0,0,0,.7);grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:4px;";
+    hostWrap.appendChild(drop);
+
+    const renderList = () => {
+      const matches = searchFaewoxIcons(inputEl.value, 24);
+      if (!matches.length) {
+        drop.innerHTML = `<div style="grid-column:1/-1;padding:8px;font-size:11.5px;color:#8B919A;text-align:center">Eşleşen ikon yok (mdi:... yazabilirsiniz)</div>`;
+        return;
+      }
+      drop.innerHTML = matches
+        .map((n) => {
+          const svg = resolveSvg("faewox:" + n) || "";
+          return `<button type="button" data-pick="faewox:${n}" style="display:flex;align-items:center;gap:6px;padding:5px 7px;border-radius:8px;border:1px solid rgba(255,255,255,.07);background:#1B1D22;color:#ECEDEE;font-size:11px;cursor:pointer;text-align:left;min-width:0;overflow:hidden">
+            <span style="width:18px;height:18px;flex:none;display:inline-flex;align-items:center;justify-content:center">${svg}</span>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${n}</span>
+          </button>`;
+        })
+        .join("");
+      drop.querySelectorAll("[data-pick]").forEach((btn) => {
+        btn.onmousedown = (e) => {
+          e.preventDefault();
+          const val = btn.dataset.pick;
+          inputEl.value = val;
+          drop.style.display = "none";
+          onPick(val);
+        };
+      });
+    };
+
+    const open = () => {
+      if (!STORE.map) {
+        loadIcons().then(() => {
+          renderList();
+          drop.style.display = "grid";
+        });
+      } else {
+        renderList();
+        drop.style.display = "grid";
+      }
+    };
+
+    inputEl.addEventListener("focus", open);
+    inputEl.addEventListener("input", open);
+    inputEl.addEventListener("blur", () => {
+      setTimeout(() => {
+        drop.style.display = "none";
+      }, 150);
+    });
+  }
+
   // Register prefix for Home Assistant's icon picker autocomplete
   window.customIcons = window.customIcons || {};
   window.customIcons.faewox = {
@@ -1345,6 +1435,9 @@
       });
       this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
       this.shadowRoot.getElementById("badge_color_pick").onchange = (e) => this._emit({ badge_color: e.target.value });
+      ["icon", "secondary_icon", "badge_icon"].forEach((k) => {
+        attachIconPicker(this.shadowRoot, this.shadowRoot.getElementById(k), (val) => this._emit({ [k]: val }));
+      });
       this.shadowRoot.getElementById("add_count_entity").onchange = (e) => {
         const val = e.target.value;
         if (!val) return;
@@ -2421,6 +2514,12 @@
         this.shadowRoot.querySelectorAll("[data-cp]").forEach((inp) => {
           inp.onchange = (e) => this._emit({ [inp.dataset.cp]: e.target.value });
         });
+        fields
+          .filter((f) => f.kind === "icon")
+          .forEach((f) => {
+            const el = this.shadowRoot.querySelector(`[data-k="${f.key}"]`);
+            if (el) attachIconPicker(this.shadowRoot, el, (val) => this._emit({ [f.key]: val }));
+          });
       }
     };
   }
@@ -2532,6 +2631,7 @@
         this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
       });
       this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      attachIconPicker(this.shadowRoot, this.shadowRoot.getElementById("icon"), (val) => this._emit({ icon: val }));
       this.shadowRoot.getElementById("add_light").onchange = (e) => {
         const val = e.target.value;
         if (!val) return;
@@ -2544,7 +2644,166 @@
     }
   }
 
+  // =========================================================================
+  // 7. Mobile App-Style Floating Glass Footer (`custom:faewox-mobile-nav-card`)
+  // =========================================================================
+  class FaewoxMobileNavCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._hass = null;
+      this._onNav = () => this._render();
+    }
+
+    connectedCallback() {
+      window.addEventListener("hashchange", this._onNav);
+      window.addEventListener("popstate", this._onNav);
+    }
+
+    disconnectedCallback() {
+      window.removeEventListener("hashchange", this._onNav);
+      window.removeEventListener("popstate", this._onNav);
+    }
+
+    static getConfigElement() {
+      return document.createElement("faewox-mobile-nav-card-editor");
+    }
+
+    static getStubConfig() {
+      return {
+        mobile_only: true,
+        accent_color: "#DE541E",
+        items: [
+          { name: "Evim", icon: "faewox:home-automation", path: "/dashboard-evim/0" },
+          { name: "Prizler", icon: "faewox:power-strip", path: "#prizler" },
+          { name: "Piller", icon: "faewox:battery-charging", path: "#pilli-cihazlar" },
+          { name: "TV", icon: "faewox:tv-ambient-sync", path: "#tv-unitesi" },
+          { name: "Faewox", icon: "faewox:cog", path: "/faewox-home" },
+        ],
+      };
+    }
+
+    setConfig(c) {
+      this._config = Object.assign(FaewoxMobileNavCard.getStubConfig(), c || {});
+      this._render();
+    }
+
+    set hass(h) {
+      this._hass = h;
+      if (!this.shadowRoot.innerHTML) this._render();
+    }
+
+    getCardSize() {
+      return 1;
+    }
+
+    getGridOptions() {
+      return { columns: 12, min_columns: 12 };
+    }
+
+    _go(path) {
+      if (!path) return;
+      if (path.startsWith("#")) {
+        window.location.hash = path;
+      } else {
+        window.history.pushState(null, "", path);
+        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      }
+      setTimeout(() => this._render(), 60);
+    }
+
+    _render() {
+      const c = this._config || {};
+      const items = Array.isArray(c.items) && c.items.length ? c.items : FaewoxMobileNavCard.getStubConfig().items;
+      const col = c.accent_color || "#DE541E";
+      const mobOnly = c.mobile_only !== false;
+      const curHash = window.location.hash || "";
+      const curPath = window.location.pathname || "";
+
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host { display: block; }
+          .spacer { height: 78px; }
+          .dock {
+            position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+            z-index: 60; display: grid; grid-template-columns: repeat(${items.length}, 1fr); gap: 4px;
+            padding: 7px 8px; border-radius: 22px;
+            background: rgba(19, 20, 23, 0.88); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 12px 34px rgba(0,0,0,0.65);
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+          }
+          ${mobOnly ? `@media (min-width: 769px) { .dock, .spacer { display: none !important; } }` : ""}
+          .tab {
+            border: 1px solid transparent; background: transparent; border-radius: 15px;
+            padding: 6px 4px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 3px; color: #9AA0A6; cursor: pointer; transition: background .15s, color .15s, transform .1s;
+          }
+          .tab:active { transform: scale(.93); }
+          .tab.on { background: ${col}24; border-color: ${col}55; color: #ECEDEE; }
+          .ic { width: 22px; height: 22px; display: grid; place-items: center; }
+          .ic svg { width: 21px; height: 21px; display: block; }
+          .lbl { font-size: 10.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+        </style>
+        <div class="spacer"></div>
+        <nav class="dock" aria-label="Mobil Alt Menü">
+          ${items
+            .map((it, idx) => {
+              const active = it.path?.startsWith("#") ? curHash === it.path : !curHash && curPath === it.path;
+              const svg = resolveSvg(it.icon || "faewox:home-automation");
+              return `<button type="button" class="tab ${active ? "on" : ""}" data-idx="${idx}">
+                <span class="ic">${svg || `<ha-icon icon="${it.icon || "mdi:home"}" style="--mdc-icon-size:20px;color:${active ? col : "currentColor"}"></ha-icon>`}</span>
+                <span class="lbl">${it.name || ""}</span>
+              </button>`;
+            })
+            .join("")}
+        </nav>
+      `;
+      this.shadowRoot.querySelectorAll("[data-idx]").forEach((btn) => {
+        btn.onclick = () => this._go(items[Number(btn.dataset.idx)]?.path);
+      });
+    }
+  }
+
+  class FaewoxMobileNavCardEditor extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; }
+    setConfig(c) { this._config = Object.assign(FaewoxMobileNavCard.getStubConfig(), c || {}); this._render(); }
+    _emit(p) {
+      this._config = Object.assign({}, this._config, p);
+      this.dispatchEvent(new CustomEvent("config-changed", { bubbles: true, composed: true, detail: { config: this._config } }));
+      this._render();
+    }
+    _render() {
+      const c = this._config || {};
+      this.shadowRoot.innerHTML = `
+        <style>
+          .w { display: grid; gap: 11px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); color: var(--primary-text-color, #fff); font-family: inherit; }
+          label.f { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #9aa0a6); }
+          input[type="text"] { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; color: #fff; font-size: 13px; width: 100%; box-sizing: border-box; }
+          .row { display: flex; align-items: center; gap: 8px; }
+          input[type="color"] { width: 42px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; padding: 3px; cursor: pointer; }
+          .chk { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+        </style>
+        <div class="w">
+          <label class="chk"><input id="mobile_only" type="checkbox" ${c.mobile_only !== false ? "checked" : ""} /> Sadece Mobil / Tablet ekranlarda göster (≤768px)</label>
+          <label class="f">Aktif Sekme Rengi
+            <div class="row">
+              <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#DE541E"}" />
+              <input id="accent_color" type="text" value="${c.accent_color || "#DE541E"}" />
+            </div>
+          </label>
+          <div style="font-size:11.5px;color:#8B919A">Sekme listesini (items) YAML editörden özelleştirebilirsin: name, icon, path (#popup veya /sayfa).</div>
+        </div>
+      `;
+      this.shadowRoot.getElementById("mobile_only").onchange = (e) => this._emit({ mobile_only: e.target.checked });
+      this.shadowRoot.getElementById("accent_color").onchange = (e) => this._emit({ accent_color: e.target.value });
+      this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+    }
+  }
+
   // Register all cards & editors
+  if (!customElements.get("faewox-mobile-nav-card")) customElements.define("faewox-mobile-nav-card", FaewoxMobileNavCard);
+  if (!customElements.get("faewox-mobile-nav-card-editor")) customElements.define("faewox-mobile-nav-card-editor", FaewoxMobileNavCardEditor);
   if (!customElements.get("faewox-thermostat-card")) customElements.define("faewox-thermostat-card", FaewoxThermostatCard);
   if (!customElements.get("faewox-thermostat-card-editor")) customElements.define("faewox-thermostat-card-editor", FaewoxThermostatCardEditor);
   if (!customElements.get("faewox-energy-gauge-card")) customElements.define("faewox-energy-gauge-card", FaewoxEnergyGaugeCard);
@@ -2565,7 +2824,8 @@
     { type: "faewox-cover-card", name: "Faewox Görsel Perde Kartı", description: "Canlı pencere çizimli, yön tersleme (Reverse) destekli stor perde kartı", preview: true },
     { type: "faewox-system-hub-card", name: "Faewox Sistem & Keenetic Hub", description: "4 farklı renkli sistem halkası + belirgin oklu dinamik Keenetic hız şeridi", preview: true },
     { type: "faewox-person-card", name: "Faewox Kişi Kartı", description: "Obsidian uyumlu kişi + evde/dışarıda + pil kartı", preview: true },
-    { type: "faewox-select-card", name: "Faewox Seçim Kutusu", description: "Obsidian uyumlu sahne/seçim kutusu kartı", preview: true },
+    { type: "faewox-select-card", name: "Faewox Seçim Kutusu", description: "Obsidian uyumlu renkli sahne/seçim kutusu kartı", preview: true },
+    { type: "faewox-mobile-nav-card", name: "Faewox Mobil Alt Menü (Footer)", description: "Mobil uygulama görünümlü cam efektli alt gezinme çubuğu", preview: true },
   ].forEach((meta) => {
     if (!window.customCards.some((c) => c.type === meta.type)) window.customCards.push(meta);
   });
