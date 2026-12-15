@@ -691,8 +691,15 @@
     const segments = Array.isArray(cfg.segments) ? cfg.segments.filter(Boolean) : [];
     const presetEntity = cfg.preset_entity || "";
 
+    const prevHtmlOv = document.documentElement.style.overflow;
+    const prevBodyOv = document.body.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+
     const close = () => {
       window.removeEventListener("keydown", onKey);
+      document.documentElement.style.overflow = prevHtmlOv;
+      document.body.style.overflow = prevBodyOv;
       host.remove();
     };
     const onKey = (e) => {
@@ -700,8 +707,22 @@
     };
     window.addEventListener("keydown", onKey);
 
-    const callLight = (svc, data) => {
-      hass.callService("light", svc, Object.assign({ entity_id: targetId }, data || {}));
+    const stopEffectName = (eid) => {
+      const fxList = hass.states[eid]?.attributes?.effect_list;
+      if (!Array.isArray(fxList) || !fxList.length) return null;
+      return fxList.find((x) => /^(solid|none|off|normal)$/i.test(String(x).trim())) || null;
+    };
+
+    const callLight = (svc, data, clearEffect = false) => {
+      const payload = Object.assign({ entity_id: targetId }, data || {});
+      if (clearEffect && svc === "turn_on") {
+        const curFx = hass.states[targetId]?.attributes?.effect;
+        const stopFx = stopEffectName(targetId);
+        if (stopFx && curFx && curFx !== stopFx) {
+          payload.effect = stopFx;
+        }
+      }
+      hass.callService("light", svc, payload);
       setTimeout(render, 220);
     };
 
@@ -725,11 +746,13 @@
           .ov {
             position: fixed; inset: 0; background: rgba(0,0,0,.68); backdrop-filter: blur(8px);
             display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 9999;
+            overscroll-behavior: none; touch-action: none;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
             color: #ECEDEE;
           }
           .box {
-            width: min(440px, 100%); background: #131417; border: 1px solid rgba(255,255,255,.12);
+            width: min(440px, 100%); max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+            background: #131417; border: 1px solid rgba(255,255,255,.12);
             border-radius: 22px; padding: 20px; box-shadow: 0 24px 64px rgba(0,0,0,.7);
           }
           .hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
@@ -816,6 +839,11 @@
                 : activeTab === "effect"
                 ? `
                   ${
+                    attrs.effect && stopEffectName(targetId) && attrs.effect !== stopEffectName(targetId)
+                      ? `<button class="lbtn" id="stop-fx" style="width:100%;margin-bottom:10px;text-align:center;background:rgba(239,68,68,.16);border-color:rgba(239,68,68,.45);color:#FCA5A5;font-weight:700">■ Efekti Durdur (Normal Renge Dön)</button>`
+                      : ""
+                  }
+                  ${
                     presets.length
                       ? `<div class="lbl">Presetler</div>
                          <div class="list" style="margin-bottom:10px">
@@ -855,10 +883,17 @@
       shadow.getElementById("pwr").onclick = () => callLight("toggle");
       shadow.getElementById("bri").onchange = (e) => callLight("turn_on", { brightness_pct: Number(e.target.value) });
       shadow.querySelectorAll("[data-t]").forEach((b) => { b.onclick = () => { activeTab = b.dataset.t; render(); }; });
-      shadow.querySelectorAll("[data-k]").forEach((b) => { b.onclick = () => callLight("turn_on", { color_temp_kelvin: Number(b.dataset.k) }); });
-      shadow.querySelectorAll("[data-rgb]").forEach((b) => { b.onclick = () => callLight("turn_on", { rgb_color: b.dataset.rgb.split(",").map(Number) }); });
+      shadow.querySelectorAll("[data-k]").forEach((b) => { b.onclick = () => callLight("turn_on", { color_temp_kelvin: Number(b.dataset.k) }, true); });
+      shadow.querySelectorAll("[data-rgb]").forEach((b) => { b.onclick = () => callLight("turn_on", { rgb_color: b.dataset.rgb.split(",").map(Number) }, true); });
       const cpick = shadow.getElementById("cpick");
-      if (cpick) cpick.onchange = (e) => callLight("turn_on", { rgb_color: hexToRgb(e.target.value) });
+      if (cpick) cpick.onchange = (e) => callLight("turn_on", { rgb_color: hexToRgb(e.target.value) }, true);
+      const stopFxBtn = shadow.getElementById("stop-fx");
+      if (stopFxBtn) {
+        stopFxBtn.onclick = () => {
+          const sf = stopEffectName(targetId);
+          if (sf) callLight("turn_on", { effect: sf });
+        };
+      }
       shadow.querySelectorAll("[data-fx]").forEach((b) => { b.onclick = () => callLight("turn_on", { effect: b.dataset.fx }); });
       shadow.querySelectorAll("[data-pre]").forEach((b) => {
         b.onclick = () => {
@@ -5267,6 +5302,52 @@
     ],
     { hide_header: true, hide_sidebar: true, cover_invert: true, camera_title: "Cave Camera", home_path: "/dashboard-evim/0" }
   );
+
+  // Global background scroll-lock while any Bubble Card #hash pop-up is open (prevents background page scrolling on mobile/touch)
+  (function initFaewoxPopupScrollLock() {
+    if (window.__FAEWOX_SCROLL_LOCK_INIT) return;
+    window.__FAEWOX_SCROLL_LOCK_INIT = true;
+    const syncLock = () => {
+      try {
+        const hasHash = Boolean(window.location.hash && window.location.hash.length > 1);
+        const ha = document.querySelector("home-assistant");
+        const main = ha?.shadowRoot?.querySelector("home-assistant-main");
+        const drawer = main?.shadowRoot?.querySelector("ha-drawer");
+        const panel = drawer?.querySelector("partial-panel-resolver")?.querySelector("ha-panel-lovelace");
+        const huiRoot = panel?.shadowRoot?.querySelector("hui-root");
+
+        const setCss = (root, id, css) => {
+          if (!root) return;
+          let st = root.querySelector(`#${id}`);
+          if (!css) {
+            if (st) st.remove();
+            return;
+          }
+          if (!st) {
+            st = document.createElement("style");
+            st.id = id;
+            root.appendChild(st);
+          }
+          if (st.textContent !== css) st.textContent = css;
+        };
+
+        setCss(
+          document.head,
+          "faewox-pop-lock-doc",
+          hasHash ? "html, body { overflow: hidden !important; overscroll-behavior: none !important; }" : ""
+        );
+        setCss(
+          huiRoot?.shadowRoot,
+          "faewox-pop-lock-view",
+          hasHash ? "#view { overflow: hidden !important; overscroll-behavior: none !important; }" : ""
+        );
+      } catch (_) {}
+    };
+    window.addEventListener("hashchange", syncLock);
+    window.addEventListener("popstate", syncLock);
+    window.addEventListener("location-changed", syncLock);
+    setInterval(syncLock, 800);
+  })();
 
   // Register all cards & editors
   if (!customElements.get("faewox-kiosk-mode")) customElements.define("faewox-kiosk-mode", FaewoxKioskModeCard);

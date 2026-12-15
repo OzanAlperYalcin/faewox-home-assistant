@@ -104,8 +104,18 @@ class SceneManager:
                             data["rgb_color"] = cfg["rgb_color"]
                         elif cfg.get("color_temp_kelvin") is not None:
                             data["color_temp_kelvin"] = cfg["color_temp_kelvin"]
-                        if cfg.get("effect") and cfg["effect"] != "Solid":
+                        if cfg.get("effect"):
                             data["effect"] = cfg["effect"]
+                        else:
+                            cur_st = self.hass.states.get(eid)
+                            fx_list = (cur_st.attributes.get("effect_list") or []) if cur_st else []
+                            cur_fx = cur_st.attributes.get("effect") if cur_st else None
+                            stop_fx = next(
+                                (f for f in fx_list if str(f).strip().lower() in ("solid", "none", "off", "normal")),
+                                None,
+                            )
+                            if stop_fx and cur_fx and cur_fx != stop_fx:
+                                data["effect"] = stop_fx
                         await self.hass.services.async_call(
                             "light", "turn_on", data, blocking=False
                         )
