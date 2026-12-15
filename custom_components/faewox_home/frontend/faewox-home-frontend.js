@@ -688,7 +688,15 @@
 
     let activeTab = "color";
     let targetId = cfg.entity;
-    const segments = Array.isArray(cfg.segments) ? cfg.segments.filter(Boolean) : [];
+    const rawSegs = Array.isArray(cfg.segments) ? cfg.segments.filter(Boolean) : [];
+    const segObjs = rawSegs
+      .map((s) => (typeof s === "string" ? { entity: s, name: "" } : { entity: s.entity || s.entity_id || "", name: s.name || "" }))
+      .filter((s) => s.entity);
+    const segIds = segObjs.map((s) => s.entity);
+    const segNameOf = (eid) => {
+      const found = segObjs.find((s) => s.entity === eid);
+      return (found && found.name) || hass.states[eid]?.attributes?.friendly_name || eid;
+    };
     const presetEntity = cfg.preset_entity || "";
 
     const prevHtmlOv = document.documentElement.style.overflow;
@@ -714,16 +722,25 @@
     };
 
     const callLight = (svc, data, clearEffect = false) => {
-      const payload = Object.assign({ entity_id: targetId }, data || {});
-      if (clearEffect && svc === "turn_on") {
-        const curFx = hass.states[targetId]?.attributes?.effect;
-        const stopFx = stopEffectName(targetId);
-        if (stopFx && curFx && curFx !== stopFx) {
-          payload.effect = stopFx;
-        }
+      const d = Object.assign({}, data || {});
+      const isColorOrFx = d.rgb_color != null || d.color_temp_kelvin != null || d.effect != null;
+      // WLED master light doesn't accept rgb_color/effect directly when segments exist — fan out to all segments!
+      const isMasterWithSegs = targetId === cfg.entity && segIds.length > 0;
+      const targets = isMasterWithSegs && svc === "turn_on" && isColorOrFx ? segIds : [targetId];
+
+      if (isMasterWithSegs && svc === "turn_on" && isColorOrFx && hass.states[cfg.entity]?.state !== "on") {
+        hass.callService("light", "turn_on", { entity_id: cfg.entity });
       }
-      hass.callService("light", svc, payload);
-      setTimeout(render, 220);
+
+      targets.forEach((eid) => {
+        const payload = Object.assign({ entity_id: eid }, d);
+        if (clearEffect && svc === "turn_on") {
+          const stopFx = stopEffectName(eid);
+          if (stopFx) payload.effect = stopFx;
+        }
+        hass.callService("light", svc, payload);
+      });
+      setTimeout(render, 260);
     };
 
     const render = () => {
@@ -731,14 +748,24 @@
       if (!st) return close();
       const on = st.state === "on";
       const attrs = st.attributes || {};
+      const fxSourceId =
+        Array.isArray(attrs.effect_list) && attrs.effect_list.length
+          ? targetId
+          : segIds.find((sid) => Array.isArray(hass.states[sid]?.attributes?.effect_list) && hass.states[sid].attributes.effect_list.length) || targetId;
+      const fxSourceAttrs = hass.states[fxSourceId]?.attributes || attrs;
       const briPct = on && attrs.brightness != null ? Math.round((attrs.brightness / 255) * 100) : 0;
-      const rgb = Array.isArray(attrs.rgb_color) ? attrs.rgb_color : [34, 230, 245];
+      const rgb = Array.isArray(attrs.rgb_color)
+        ? attrs.rgb_color
+        : Array.isArray(fxSourceAttrs.rgb_color)
+        ? fxSourceAttrs.rgb_color
+        : [34, 230, 245];
       const hex = rgbToHex(rgb);
-      const effects = Array.isArray(attrs.effect_list) ? attrs.effect_list : [];
+      const effects = Array.isArray(fxSourceAttrs.effect_list) ? fxSourceAttrs.effect_list : [];
+      const activeEffect = fxSourceAttrs.effect || attrs.effect || "";
       const presetSt = presetEntity ? hass.states[presetEntity] : null;
       const presets = presetSt && Array.isArray(presetSt.attributes?.options) ? presetSt.attributes.options : [];
       const hasEffects = effects.length > 0 || presets.length > 0;
-      const hasSegments = segments.length > 0;
+      const hasSegments = segObjs.length > 0;
       const title = cfg.name || attrs.friendly_name || cfg.entity;
 
       shadow.innerHTML = `
@@ -799,7 +826,7 @@
             <div class="hd">
               <div>
                 <h2>${title}</h2>
-                <div class="sub">${on ? `Açık · %${briPct}` : "Kapalı"}${targetId !== cfg.entity ? ` · ${hass.states[targetId]?.attributes?.friendly_name || targetId}` : ""}</div>
+                <div class="sub">${on ? `Açık · %${briPct}` : "Kapalı"}${targetId !== cfg.entity ? ` · ${segNameOf(targetId)}` : hasSegments ? " · Tümü (Ana Işık)" : ""}</div>
               </div>
               <button class="xbtn" id="xbtn">✕</button>
             </div>
@@ -839,7 +866,7 @@
                 : activeTab === "effect"
                 ? `
                   ${
-                    attrs.effect && stopEffectName(targetId) && attrs.effect !== stopEffectName(targetId)
+                    stopEffectName(fxSourceId) && (activeEffect !== stopEffectName(fxSourceId) || (presetSt && presetSt.state && presetSt.state !== "—"))
                       ? `<button class="lbtn" id="stop-fx" style="width:100%;margin-bottom:10px;text-align:center;background:rgba(239,68,68,.16);border-color:rgba(239,68,68,.45);color:#FCA5A5;font-weight:700">■ Efekti Durdur (Normal Renge Dön)</button>`
                       : ""
                   }
@@ -855,20 +882,38 @@
                     effects.length
                       ? `<div class="lbl">Işık Efektleri</div>
                          <div class="list">
-                           ${effects.map((fx) => `<button class="lbtn ${attrs.effect === fx ? "on" : ""}" data-fx="${fx}">${fx}</button>`).join("")}
+                           ${effects.map((fx) => `<button class="lbtn ${activeEffect === fx ? "on" : ""}" data-fx="${fx}">${fx}</button>`).join("")}
                          </div>`
                       : ""
                   }
                 `
                 : `
                   <div class="lbl">Segment Seç (Renk/Parlaklık Seçili Segmente Uygulanır)</div>
-                  <div class="list">
-                    <button class="lbtn ${targetId === cfg.entity ? "on" : ""}" data-seg="${cfg.entity}">Tümü (Ana Işık)</button>
-                    ${segments
-                      .map((sid) => {
-                        const s = hass.states[sid];
-                        const nm = s?.attributes?.friendly_name || sid;
-                        return `<button class="lbtn ${targetId === sid ? "on" : ""}" data-seg="${sid}">${nm}</button>`;
+                  <div style="display:grid;gap:7px;max-height:240px;overflow-y:auto">
+                    <div style="display:flex;gap:6px">
+                      <button class="lbtn ${targetId === cfg.entity ? "on" : ""}" style="flex:1;display:flex;align-items:center;justify-content:space-between" data-seg="${cfg.entity}">
+                        <span>Tümü (Ana Işık)</span>
+                        <span style="font-size:11px;opacity:.75">${hass.states[cfg.entity]?.state === "on" ? "Açık" : "Kapalı"}</span>
+                      </button>
+                      <button class="lbtn" data-segtog="${cfg.entity}" style="width:40px;text-align:center;flex:none;color:${hass.states[cfg.entity]?.state === "on" ? "#22E6F5" : "#8B919A"}" title="Aç / Kapat">⏻</button>
+                    </div>
+                    ${segObjs
+                      .map((so) => {
+                        const s = hass.states[so.entity];
+                        const sOn = s && s.state === "on";
+                        const sRgb = Array.isArray(s?.attributes?.rgb_color) ? rgbToHex(s.attributes.rgb_color) : "#F59E0B";
+                        const sBri = sOn && s.attributes?.brightness != null ? `%${Math.round((s.attributes.brightness / 255) * 100)}` : sOn ? "Açık" : "Kapalı";
+                        const nm = segNameOf(so.entity);
+                        return `<div style="display:flex;gap:6px">
+                          <button class="lbtn ${targetId === so.entity ? "on" : ""}" style="flex:1;display:flex;align-items:center;justify-content:space-between;gap:8px" data-seg="${so.entity}">
+                            <span style="display:inline-flex;align-items:center;gap:7px;min-width:0;overflow:hidden;text-overflow:ellipsis">
+                              <span style="width:9px;height:9px;border-radius:50%;flex:none;background:${sOn ? sRgb : "#475569"};box-shadow:${sOn ? `0 0 7px ${sRgb}` : "none"}"></span>
+                              <span style="overflow:hidden;text-overflow:ellipsis">${nm}</span>
+                            </span>
+                            <span style="font-size:11px;opacity:.75;flex:none">${sBri}</span>
+                          </button>
+                          <button class="lbtn" data-segtog="${so.entity}" style="width:40px;text-align:center;flex:none;color:${sOn ? "#22E6F5" : "#8B919A"}" title="Aç / Kapat">⏻</button>
+                        </div>`;
                       })
                       .join("")}
                   </div>
@@ -890,10 +935,17 @@
       const stopFxBtn = shadow.getElementById("stop-fx");
       if (stopFxBtn) {
         stopFxBtn.onclick = () => {
-          const sf = stopEffectName(targetId);
+          const sf = stopEffectName(fxSourceId);
           if (sf) callLight("turn_on", { effect: sf });
         };
       }
+      shadow.querySelectorAll("[data-segtog]").forEach((b) => {
+        b.onclick = (e) => {
+          e.stopPropagation();
+          hass.callService("light", "toggle", { entity_id: b.dataset.segtog });
+          setTimeout(render, 260);
+        };
+      });
       shadow.querySelectorAll("[data-fx]").forEach((b) => { b.onclick = () => callLight("turn_on", { effect: b.dataset.fx }); });
       shadow.querySelectorAll("[data-pre]").forEach((b) => {
         b.onclick = () => {
