@@ -174,12 +174,13 @@ class ApplianceManager:
                     if rt.below_since is None:
                         rt.below_since = now
                     elif (now - rt.below_since).total_seconds() >= end_min * 60:
-                        # Confirm real cycle if energy sensor exists
+                        # Confirm real cycle: treat as valid if it ran for >= 5 min OR drew >= min_kwh
                         valid_cycle = True
                         if (
                             energy is not None
                             and rt.start_kwh is not None
                             and rt.cycle_kwh < min_kwh
+                            and rt.duration_min < 5
                         ):
                             valid_cycle = False
 

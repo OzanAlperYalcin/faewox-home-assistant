@@ -676,8 +676,265 @@
     return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [255, 255, 255];
   }
 
+  function openIdotMatrixPopup(initialHass, cfg) {
+    if (!initialHass || !cfg || !cfg.entity) return;
+    const old = document.getElementById("faewox-light-modal-host");
+    if (old) old.remove();
+
+    const getHass = () => document.querySelector("home-assistant")?.hass || initialHass;
+    const prefix = (() => {
+      const m = /^light\.([a-z0-9_]+?)_panel_colour$/i.exec(cfg.entity || "");
+      return m ? m[1] : "idm_ba773e";
+    })();
+    const eLight = cfg.entity;
+    const eClockFace = `select.${prefix}_clock_face`;
+    const eClockFmt = `select.${prefix}_clock_format`;
+    const eShowDate = `switch.${prefix}_clock_show_date`;
+    const eDisplayText = `text.${prefix}_display_text`;
+    const eDisplayMode = `select.${prefix}_display_mode`;
+    const eTextAnim = `select.${prefix}_text_animation`;
+    const eTextColorMode = `select.${prefix}_text_color_mode`;
+    const eTextFont = `select.${prefix}_text_font`;
+    const eTextSpeed = `number.${prefix}_text_speed`;
+    const eTextSize = `number.${prefix}_text_font_size`;
+    const eSyncTime = `button.${prefix}_sync_time`;
+    const eClear = `button.${prefix}_clear_screen`;
+
+    const host = document.createElement("div");
+    host.id = "faewox-light-modal-host";
+    const shadow = host.attachShadow({ mode: "open" });
+    document.body.appendChild(host);
+
+    let activeTab = "clock";
+    let isDragging = false;
+    let lastSig = "";
+
+    const prevHtmlOv = document.documentElement.style.overflow;
+    const prevBodyOv = document.body.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+
+    const close = () => {
+      clearInterval(pollT);
+      window.removeEventListener("keydown", onKey);
+      document.documentElement.style.overflow = prevHtmlOv;
+      document.body.style.overflow = prevBodyOv;
+      host.remove();
+    };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    window.addEventListener("keydown", onKey);
+
+    const sync = () => {
+      if (isDragging) return;
+      const h = getHass();
+      const ids = [eLight, eClockFace, eClockFmt, eShowDate, eTextAnim, eTextColorMode, eTextFont, eTextSpeed, eTextSize];
+      const sig = ids.map((id) => `${id}:${h.states[id]?.state}|${h.states[id]?.attributes?.brightness}|${h.states[id]?.attributes?.rgb_color}`).join(";");
+      if (sig !== lastSig) {
+        lastSig = sig;
+        render();
+      }
+    };
+    const pollT = setInterval(sync, 450);
+
+    const render = () => {
+      const h = getHass();
+      const st = h.states[eLight];
+      const on = st?.state === "on";
+      const attrs = st?.attributes || {};
+      const briPct = on && attrs.brightness != null ? Math.round((attrs.brightness / 255) * 100) : 0;
+      const rgb = Array.isArray(attrs.rgb_color) ? attrs.rgb_color : [0, 241, 36];
+      const hex = rgbToHex(rgb);
+      const cfSt = h.states[eClockFace];
+      const cfOpts = Array.isArray(cfSt?.attributes?.options) ? cfSt.attributes.options : [];
+      const fmtSt = h.states[eClockFmt];
+      const dateOn = h.states[eShowDate]?.state === "on";
+      const animSt = h.states[eTextAnim];
+      const animOpts = Array.isArray(animSt?.attributes?.options) ? animSt.attributes.options : [];
+      const tcmSt = h.states[eTextColorMode];
+      const tcmOpts = Array.isArray(tcmSt?.attributes?.options) ? tcmSt.attributes.options : [];
+      const fontSt = h.states[eTextFont];
+      const fontOpts = Array.isArray(fontSt?.attributes?.options) ? fontSt.attributes.options : [];
+      const spdVal = Number(h.states[eTextSpeed]?.state ?? 80);
+      const szVal = Number(h.states[eTextSize]?.state ?? 8);
+      const txtVal = h.states[eDisplayText]?.state && h.states[eDisplayText].state !== "unknown" ? h.states[eDisplayText].state : "";
+      const title = cfg.name || "iDotMatrix";
+
+      shadow.innerHTML = `
+        <style>
+          .ov {
+            position: fixed; inset: 0; background: rgba(0,0,0,.68); backdrop-filter: blur(8px);
+            display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 9999;
+            overscroll-behavior: none; touch-action: none;
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+            color: #ECEDEE;
+          }
+          .box {
+            width: min(440px, 100%); max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+            background: #131417; border: 1px solid rgba(255,255,255,.12);
+            border-radius: 22px; padding: 20px; box-shadow: 0 24px 64px rgba(0,0,0,.7);
+          }
+          .hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+          .hd h2 { margin: 0; font-size: 17px; font-weight: 700; }
+          .sub { font-size: 12px; color: #8B919A; }
+          .xbtn { width: 34px; height: 34px; border-radius: 10px; border: 1px solid rgba(255,255,255,.1); background: #1F2125; color: #ECEDEE; cursor: pointer; font-size: 15px; }
+          .bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+          .pwr {
+            width: 46px; height: 46px; border-radius: 14px; border: 1px solid rgba(255,255,255,.12);
+            background: ${on ? hex + "30" : "#1F2125"}; color: ${on ? hex : "#8B919A"};
+            cursor: pointer; font-size: 20px; flex: none; display: grid; place-items: center;
+          }
+          .slider-wrap { flex: 1; display: grid; gap: 5px; }
+          .slider-lbl { display: flex; justify-content: space-between; font-size: 12px; color: #B3B7BE; }
+          input[type="range"] { width: 100%; height: 8px; accent-color: ${hex}; cursor: pointer; }
+          .tabs { display: flex; gap: 4px; background: #18191D; padding: 4px; border-radius: 12px; margin-bottom: 14px; border: 1px solid rgba(255,255,255,.07); }
+          .tabs button { flex: 1; height: 32px; border: none; border-radius: 8px; background: none; color: #9AA0A6; font-size: 13px; font-weight: 600; cursor: pointer; }
+          .tabs button.on { background: #272A2F; color: #22E6F5; }
+          .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #7C818A; font-weight: 700; margin: 10px 0 7px; }
+          .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+          .lbtn {
+            padding: 9px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.08);
+            background: #18191D; color: #D8DCE2; font-size: 12.5px; cursor: pointer; text-align: left;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+          }
+          .lbtn.on { background: rgba(34,230,245,.15); border-color: rgba(34,230,245,.55); color: #22E6F5; font-weight: 700; }
+          .row2 { display: flex; gap: 7px; }
+          .inp, select {
+            flex: 1; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14);
+            background: #18191D; color: #ECEDEE; font-size: 13px; padding: 0 10px; width: 100%; box-sizing: border-box;
+          }
+          .pri {
+            height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(34,230,245,.55);
+            background: rgba(34,230,245,.18); color: #22E6F5; font-weight: 700; font-size: 12.5px; cursor: pointer; flex: none;
+          }
+          .crow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 10px; }
+          .cbtn { height: 36px; border-radius: 10px; border: 2px solid rgba(255,255,255,.15); cursor: pointer; }
+          .cpick { width: 100%; height: 40px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #18191D; cursor: pointer; padding: 3px; }
+        </style>
+        <div class="ov" id="ov">
+          <div class="box">
+            <div class="hd">
+              <div>
+                <h2>${title}</h2>
+                <div class="sub">${on ? `Açık · %${briPct}` : "Kapalı"}${cfSt?.state ? ` · ${cfSt.state}` : ""}</div>
+              </div>
+              <button class="xbtn" id="xbtn">✕</button>
+            </div>
+            <div class="bar-row">
+              <button class="pwr" id="pwr" title="Aç / Kapat">⏻</button>
+              <div class="slider-wrap">
+                <div class="slider-lbl"><span>Ekran Parlaklığı</span><strong id="idm-bri-lbl">%${briPct}</strong></div>
+                <input id="idm-bri" type="range" min="1" max="100" value="${Math.max(1, briPct)}" />
+              </div>
+            </div>
+            <div class="tabs">
+              <button data-t="clock" class="${activeTab === "clock" ? "on" : ""}">Saat</button>
+              <button data-t="text" class="${activeTab === "text" ? "on" : ""}">Yazı</button>
+              <button data-t="color" class="${activeTab === "color" ? "on" : ""}">Renk</button>
+            </div>
+            ${
+              activeTab === "clock"
+                ? `
+                  ${cfOpts.length ? `<div class="lbl">Saat Tipi</div><div class="grid2">${cfOpts.map((o) => `<button type="button" class="lbtn ${cfSt.state === o ? "on" : ""}" data-cf="${o}">${o}</button>`).join("")}</div>` : ""}
+                  <div class="lbl">Hızlı Ayarlar</div>
+                  <div class="grid2">
+                    <button type="button" class="lbtn ${dateOn ? "on" : ""}" id="idm-date">${dateOn ? "📅 Tarih: Açık" : "📅 Tarih: Kapalı"}</button>
+                    <button type="button" class="lbtn" id="idm-fmt">🕒 Format: ${fmtSt?.state || "24h"}</button>
+                    <button type="button" class="lbtn" id="idm-sync">⟳ Saati Senkronla</button>
+                    <button type="button" class="lbtn" id="idm-clr">✕ Ekranı Temizle</button>
+                  </div>
+                `
+                : activeTab === "text"
+                ? `
+                  <div class="lbl">Ekrana Yazı Gönder</div>
+                  <div class="row2">
+                    <input id="idm-txt" class="inp" type="text" value="${txtVal.replace(/"/g, "&quot;")}" placeholder="Yazı yaz..." />
+                    <button type="button" class="pri" id="idm-send">Gönder</button>
+                  </div>
+                  <div class="grid2" style="margin-top:10px">
+                    ${animOpts.length ? `<label><div class="lbl" style="margin-top:0">Animasyon</div><select id="idm-anim">${animOpts.map((o) => `<option value="${o}" ${animSt.state === o ? "selected" : ""}>${o}</option>`).join("")}</select></label>` : ""}
+                    ${tcmOpts.length ? `<label><div class="lbl" style="margin-top:0">Renk Modu</div><select id="idm-tcm">${tcmOpts.map((o) => `<option value="${o}" ${tcmSt.state === o ? "selected" : ""}>${o}</option>`).join("")}</select></label>` : ""}
+                  </div>
+                  ${fontOpts.length ? `<div class="lbl">Yazı Tipi</div><select id="idm-font">${fontOpts.map((o) => `<option value="${o}" ${fontSt.state === o ? "selected" : ""}>${o}</option>`).join("")}</select>` : ""}
+                  <div class="grid2" style="margin-top:10px;gap:12px">
+                    <div class="slider-wrap"><div class="slider-lbl"><span>Hız</span><strong id="idm-spd-l">${spdVal}</strong></div><input id="idm-spd" type="range" min="1" max="100" value="${spdVal}" /></div>
+                    <div class="slider-wrap"><div class="slider-lbl"><span>Boyut</span><strong id="idm-sz-l">${szVal}</strong></div><input id="idm-sz" type="range" min="6" max="64" value="${szVal}" /></div>
+                  </div>
+                `
+                : `
+                  <div class="lbl">Hazır Renkler</div>
+                  <div class="crow">${COLOR_PRESETS.map((c) => `<button type="button" class="cbtn" data-rgb="${c.join(",")}" style="background:rgb(${c.join(",")})"></button>`).join("")}</div>
+                  <div class="lbl">Özel Renk</div>
+                  <input class="cpick" id="idm-cpick" type="color" value="${hex}" />
+                `
+            }
+          </div>
+        </div>
+      `;
+
+      shadow.getElementById("ov").onclick = (e) => { if (e.target.id === "ov") close(); };
+      shadow.getElementById("xbtn").onclick = close;
+      shadow.getElementById("pwr").onclick = () => { h.callService("light", "toggle", { entity_id: eLight }); lastSig = ""; setTimeout(sync, 200); };
+      const briEl = shadow.getElementById("idm-bri");
+      const briL = shadow.getElementById("idm-bri-lbl");
+      briEl.onpointerdown = () => { isDragging = true; };
+      briEl.oninput = (e) => { isDragging = true; if (briL) briL.textContent = `%${e.target.value}`; };
+      briEl.onchange = (e) => { isDragging = false; h.callService("light", "turn_on", { entity_id: eLight, brightness_pct: Number(e.target.value) }); };
+      briEl.onpointerup = () => { setTimeout(() => { isDragging = false; }, 120); };
+
+      shadow.querySelectorAll("[data-t]").forEach((b) => { b.onclick = () => { activeTab = b.dataset.t; render(); }; });
+      shadow.querySelectorAll("[data-cf]").forEach((b) => {
+        b.onclick = () => { h.callService("select", "select_option", { entity_id: eClockFace, option: b.dataset.cf }); lastSig = ""; setTimeout(sync, 200); };
+      });
+      const dBtn = shadow.getElementById("idm-date");
+      if (dBtn) dBtn.onclick = () => { h.callService("switch", "toggle", { entity_id: eShowDate }); lastSig = ""; setTimeout(sync, 200); };
+      const fBtn = shadow.getElementById("idm-fmt");
+      if (fBtn) fBtn.onclick = () => { h.callService("select", "select_option", { entity_id: eClockFmt, option: fmtSt?.state === "24h" ? "12h" : "24h" }); lastSig = ""; setTimeout(sync, 200); };
+      const sBtn = shadow.getElementById("idm-sync");
+      if (sBtn) sBtn.onclick = () => h.callService("button", "press", { entity_id: eSyncTime });
+      const cBtn = shadow.getElementById("idm-clr");
+      if (cBtn) cBtn.onclick = () => h.callService("button", "press", { entity_id: eClear });
+
+      const sendBtn = shadow.getElementById("idm-send");
+      if (sendBtn) {
+        sendBtn.onclick = () => {
+          const val = (shadow.getElementById("idm-txt")?.value || "").trim();
+          if (h.states[eDisplayMode]) h.callService("select", "select_option", { entity_id: eDisplayMode, option: "Display Text Field" });
+          h.callService("text", "set_value", { entity_id: eDisplayText, value: val });
+        };
+      }
+      const animSel = shadow.getElementById("idm-anim");
+      if (animSel) animSel.onchange = (e) => h.callService("select", "select_option", { entity_id: eTextAnim, option: e.target.value });
+      const tcmSel = shadow.getElementById("idm-tcm");
+      if (tcmSel) tcmSel.onchange = (e) => h.callService("select", "select_option", { entity_id: eTextColorMode, option: e.target.value });
+      const fontSel = shadow.getElementById("idm-font");
+      if (fontSel) fontSel.onchange = (e) => h.callService("select", "select_option", { entity_id: eTextFont, option: e.target.value });
+      const spdEl = shadow.getElementById("idm-spd");
+      if (spdEl) {
+        spdEl.onpointerdown = () => { isDragging = true; };
+        spdEl.oninput = (e) => { isDragging = true; const l = shadow.getElementById("idm-spd-l"); if (l) l.textContent = e.target.value; };
+        spdEl.onchange = (e) => { isDragging = false; h.callService("number", "set_value", { entity_id: eTextSpeed, value: Number(e.target.value) }); };
+        spdEl.onpointerup = () => { setTimeout(() => { isDragging = false; }, 120); };
+      }
+      const szEl = shadow.getElementById("idm-sz");
+      if (szEl) {
+        szEl.onpointerdown = () => { isDragging = true; };
+        szEl.oninput = (e) => { isDragging = true; const l = shadow.getElementById("idm-sz-l"); if (l) l.textContent = e.target.value; };
+        szEl.onchange = (e) => { isDragging = false; h.callService("number", "set_value", { entity_id: eTextSize, value: Number(e.target.value) }); };
+        szEl.onpointerup = () => { setTimeout(() => { isDragging = false; }, 120); };
+      }
+      shadow.querySelectorAll("[data-rgb]").forEach((b) => { b.onclick = () => h.callService("light", "turn_on", { entity_id: eLight, rgb_color: b.dataset.rgb.split(",").map(Number) }); });
+      const cp = shadow.getElementById("idm-cpick");
+      if (cp) cp.onchange = (e) => h.callService("light", "turn_on", { entity_id: eLight, rgb_color: hexToRgb(e.target.value) });
+    };
+
+    render();
+  }
+
   function openLightPopup(initialHass, cfg) {
     if (!initialHass || !cfg || !cfg.entity) return;
+    if (/idm_|idotmatrix/i.test(String(cfg.entity))) {
+      return openIdotMatrixPopup(initialHass, cfg);
+    }
     const old = document.getElementById("faewox-light-modal-host");
     if (old) old.remove();
 
@@ -945,7 +1202,7 @@
                 `
                 : `
                   <div class="lbl">Segmentler (İsme tıkla = Renk · Sürgü = Parlaklık)</div>
-                  <div style="display:grid;gap:8px;max-height:270px;overflow-y:auto;padding-right:2px">
+                  <div style="display:grid;gap:8px">
                     ${(() => {
                       const mEff = getEffState(cfg.entity);
                       return `<div style="background:#18191D;border:1px solid ${targetId === cfg.entity ? "rgba(34,230,245,.55)" : "rgba(255,255,255,.08)"};border-radius:12px;padding:8px 10px;display:grid;gap:6px">
