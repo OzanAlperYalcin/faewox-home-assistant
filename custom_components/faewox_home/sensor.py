@@ -220,6 +220,7 @@ class FaewoxHomeEnergyTodaySensor(SensorEntity):
             "ytd_kwh": snap.get("ytd_kwh", 0.0),
             "annual_limit_kwh": snap.get("annual_limit_kwh", 3000.0),
             "annual_pct": snap.get("annual_pct", 0.0),
+            "daily_history": snap.get("daily_history", []),
         }
 
     async def async_added_to_hass(self) -> None:

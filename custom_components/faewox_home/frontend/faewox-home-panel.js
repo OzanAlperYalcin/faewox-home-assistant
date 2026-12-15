@@ -3,7 +3,7 @@
   // Ensure frontend bundle (Clock/Weather + Light Tile + 1,751 colored icons) is always loaded even on cold /faewox-home loads
   if (!window.__FAEWOX_FRONTEND_LOADED && !document.querySelector('script[data-faewox-fe]')) {
     const s = document.createElement("script");
-    s.src = "/faewox_home/faewox-home-frontend.js?v=2.1.1";
+    s.src = "/faewox_home/faewox-home-frontend.js?v=2.2.0";
     s.dataset.faewoxFe = "1";
     s.onload = () => window.dispatchEvent(new CustomEvent("faewox-frontend-ready"));
     document.head.appendChild(s);
@@ -1325,6 +1325,20 @@
     _renderPresence(el, cfg) {
       const p = cfg.presence;
       const b = cfg.battery;
+      const br = (cfg.briefing = Object.assign(
+        {
+          enabled: false,
+          time: "08:30",
+          weather_entity: "",
+          notify_services: [],
+          include_weather: true,
+          include_energy: true,
+          include_batteries: true,
+          include_doors: true,
+        },
+        cfg.briefing || {}
+      ));
+      const weatherItems = this._entities(["weather"]);
       const personItems = this._entities(["person"]).map((x) => ({ id: x.entity_id, label: x.attributes.friendly_name || x.entity_id, dot: x.state === "home" ? "#2DD4A7" : "#EE6A5F" }));
       const notifyItems = (this._data.notify_services || []).map((n) => ({ id: n, label: n.replace(/^notify\./, "") }));
       const devItems = this._entities(["light", "switch", "media_player", "climate"], true).map((x) => ({ id: x.entity_id, label: x.attributes.friendly_name || x.entity_id, dot: x.state === "on" || x.state === "heat" ? "#22E6F5" : "#475569" }));
@@ -1370,6 +1384,38 @@
           <div class="sec-lbl">${this._t("Canlı Pil Seviyeleri", "Live Battery Levels")}</div>
           <div class="row">${bats.map((x) => `<span class="pill ${x.low ? "red" : "grn"}">${esc(x.name)}: ${this._isEn() ? `${x.level}%` : `%${x.level}`}</span>`).join("")}</div>
         </div>
+
+        <div class="panel">
+          <div class="phd">
+            <span class="ptitle">${iconSvg("mdi:bell-ring-outline", "mdi:bell")}<span>${this._t("Günlük Ev Özeti (Sabah / Akşam Brifingi)", "Daily Home Briefing")}</span></span>
+            <div class="row">
+              ${this._tgHtml("br-en", this._t("Günlük özet aktif", "Daily briefing enabled"), Boolean(br.enabled))}
+              <button class="btn pri sm" id="br-send">📨 ${this._t("Şimdi Gönder (Test)", "Send Now (Test)")}</button>
+            </div>
+          </div>
+          <div class="mu" style="margin-bottom:12px">${this._t(
+            "Her gün belirlediğin saatte hava durumu, günlük enerji tüketimi, düşük piller ve açık kapıların özetini telefonuna gönderir.",
+            "Sends a daily summary of weather, energy usage, low batteries, and open doors to your chosen devices at your scheduled time."
+          )}</div>
+          <div class="g2" style="margin-bottom:12px">
+            <label class="fld"><span>${this._t("Gönderim Saati", "Delivery Time")}</span><input class="inp" id="br-time" type="time" value="${esc(br.time || "08:30")}" /></label>
+            <label class="fld"><span>${this._t("Hava Durumu Varlığı", "Weather Entity")}</span>
+              <select class="inp" id="br-weather">
+                <option value="">${this._t("Otomatik (İlk weather varlığı)", "Auto (First weather entity)")}</option>
+                ${weatherItems.map((x) => `<option value="${esc(x.entity_id)}" ${br.weather_entity === x.entity_id ? "selected" : ""}>${esc(x.attributes.friendly_name || x.entity_id)}</option>`).join("")}
+              </select>
+            </label>
+          </div>
+          <div class="sec-lbl">${this._t("Özete Dahil Edilecekler", "Include in Briefing")}</div>
+          <div class="row" style="gap:16px;margin-bottom:14px">
+            ${this._tgHtml("br-inc-w", this._t("Hava Durumu", "Weather"), br.include_weather !== false)}
+            ${this._tgHtml("br-inc-e", this._t("Enerji & Maliyet", "Energy & Cost"), br.include_energy !== false)}
+            ${this._tgHtml("br-inc-b", this._t("Düşük Piller", "Low Batteries"), br.include_batteries !== false)}
+            ${this._tgHtml("br-inc-d", this._t("Açık Kapılar", "Open Doors"), br.include_doors !== false)}
+          </div>
+          <div class="sec-lbl">${this._t("Özet Bildirim Cihazları (Boşsa Kişi Bildirim Cihazlarını Kullanır)", "Briefing Notify Devices (Defaults to Presence Devices if empty)")}</div>
+          ${this._chipPickerHtml("br_notify", notifyItems, br.notify_services || [])}
+        </div>
       `;
 
       el.querySelector("#p-en").onchange = (e) => { p.enabled = e.target.checked; this._markDirty(); };
@@ -1390,8 +1436,25 @@
       this._bindChipPicker(el, "b_notify", () => b.notify_services, (v) => (b.notify_services = v));
       el.querySelector("#b-check").onclick = async () => {
         const res = await this._hass.callWS({ type: "faewox_home/check_batteries" });
-        this._toast(res.low?.length ? `${res.low.length} düşük pil bildirildi` : "Tüm piller iyi");
+        this._toast(res.low?.length ? this._t(`${res.low.length} düşük pil bildirildi`, `${res.low.length} low battery alert(s) sent`) : this._t("Tüm piller iyi", "All batteries healthy"));
         await this._load();
+      };
+      el.querySelector("#br-en").onchange = (e) => { br.enabled = e.target.checked; this._markDirty(); };
+      el.querySelector("#br-time").onchange = (e) => { br.time = e.target.value || "08:30"; this._markDirty(); };
+      el.querySelector("#br-weather").onchange = (e) => { br.weather_entity = e.target.value; this._markDirty(); };
+      el.querySelector("#br-inc-w").onchange = (e) => { br.include_weather = e.target.checked; this._markDirty(); };
+      el.querySelector("#br-inc-e").onchange = (e) => { br.include_energy = e.target.checked; this._markDirty(); };
+      el.querySelector("#br-inc-b").onchange = (e) => { br.include_batteries = e.target.checked; this._markDirty(); };
+      el.querySelector("#br-inc-d").onchange = (e) => { br.include_doors = e.target.checked; this._markDirty(); };
+      this._bindChipPicker(el, "br_notify", () => br.notify_services || [], (v) => (br.notify_services = v));
+      el.querySelector("#br-send").onclick = async () => {
+        if (this._dirty) await this._save();
+        const res = await this._hass.callWS({ type: "faewox_home/send_briefing" });
+        this._toast(
+          res?.ok
+            ? this._t("Günlük özet bildirimi gönderildi", "Daily briefing sent")
+            : this._t("Bildirim cihazı seçilmedi veya gönderilemedi", "No notify device configured")
+        );
       };
     }
 

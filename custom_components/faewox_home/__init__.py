@@ -269,6 +269,24 @@ def _register_ws(hass: HomeAssistant) -> None:
         )
         connection.send_result(msg["id"], {"ok": True})
 
+    @websocket_api.websocket_command(
+        {vol.Required("type"): f"{DOMAIN}/send_briefing"}
+    )
+    @websocket_api.require_admin
+    @websocket_api.async_response
+    async def ws_send_briefing(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        ctx = hass.data.get(DOMAIN)
+        text = (
+            await ctx["presence"].async_send_briefing(force=True)
+            if ctx
+            else ""
+        )
+        connection.send_result(msg["id"], {"ok": bool(text), "message": text})
+
     websocket_api.async_register_command(hass, ws_get_state)
     websocket_api.async_register_command(hass, ws_save_config)
     websocket_api.async_register_command(hass, ws_mark_emptied)
@@ -276,3 +294,4 @@ def _register_ws(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_activate_scene)
     websocket_api.async_register_command(hass, ws_check_batteries)
     websocket_api.async_register_command(hass, ws_test_notify)
+    websocket_api.async_register_command(hass, ws_send_briefing)

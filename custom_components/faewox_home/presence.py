@@ -28,6 +28,7 @@ class PresenceBatteryManager:
         self._unsubs: list[CALLBACK_TYPE] = []
         self._unsub_tick: CALLBACK_TYPE | None = None
         self._last_battery_day: str = ""
+        self._last_briefing_day: str = ""
         self.low_batteries: list[dict[str, Any]] = []
 
     async def async_start(self) -> None:
@@ -274,14 +275,93 @@ class PresenceBatteryManager:
         )
         return self.low_batteries
 
+    async def async_send_briefing(self, force: bool = False) -> str:
+        """Build and send the Daily Home Briefing notification."""
+        br = self.store.data.get("briefing", {})
+        if not force and not br.get("enabled"):
+            return ""
+        en = self._is_en()
+        lines: list[str] = []
+
+        if br.get("include_weather", True):
+            w_eid = br.get("weather_entity", "")
+            w_st = self.hass.states.get(w_eid) if w_eid else None
+            if not w_st:
+                all_w = self.hass.states.async_all("weather")
+                w_st = all_w[0] if all_w else None
+            if w_st:
+                temp = w_st.attributes.get("temperature")
+                cond = w_st.state
+                lines.append(
+                    f"🌤 {'Weather' if en else 'Hava'}: {temp}°C ({cond})"
+                    if temp is not None
+                    else f"🌤 {'Weather' if en else 'Hava'}: {cond}"
+                )
+
+        if br.get("include_energy", True):
+            ctx = self.hass.data.get("faewox_home") or {}
+            snap = ctx.get("energy").snapshot if ctx.get("energy") else {}
+            kwh = snap.get("total_today_kwh", 0)
+            cost = snap.get("today_cost", 0)
+            cur = snap.get("currency", "₺")
+            pwr = snap.get("total_power", 0)
+            lines.append(
+                f"⚡ {'Energy' if en else 'Enerji'}: {pwr} W · {kwh} kWh ({cost} {cur})"
+            )
+
+        if br.get("include_batteries", True):
+            self.scan_batteries()
+            if self.low_batteries:
+                low_str = ", ".join(f"{b['name']} ({b['level']}%)" for b in self.low_batteries[:4])
+                lines.append(
+                    f"🔋 {'Low Batteries' if en else 'Düşük Piller'} ({len(self.low_batteries)}): {low_str}"
+                )
+            else:
+                lines.append(
+                    f"🔋 {'Batteries: All good' if en else 'Piller: Tümü iyi'}"
+                )
+
+        if br.get("include_doors", True):
+            doors = self.store.data.get("presence", {}).get("door_sensors", [])
+            open_doors = [
+                self.hass.states.get(d).attributes.get("friendly_name", d)
+                for d in doors
+                if self.hass.states.get(d) and self.hass.states.get(d).state == "on"
+            ]
+            if open_doors:
+                lines.append(
+                    f"🚪 {'Open Doors' if en else 'Açık Kapılar'}: {', '.join(open_doors)}"
+                )
+            elif doors:
+                lines.append(
+                    f"🚪 {'Doors: All closed' if en else 'Kapılar: Tümü kapalı'}"
+                )
+
+        msg = "\n".join(lines) or ("Everything looks good!" if en else "Her şey yolunda!")
+        svcs = br.get("notify_services") or self.store.data.get("presence", {}).get("notify_services", [])
+        await self._async_notify(
+            svcs,
+            "Daily Home Briefing" if en else "Günlük Ev Özeti",
+            msg,
+        )
+        return msg
+
     async def _async_tick(self, now: datetime) -> None:
         self.scan_batteries()
-        bcfg = self.store.data.get("battery", {})
-        if not bcfg.get("enabled"):
-            return
         local_now = dt_util.as_local(now)
         today = local_now.strftime("%Y-%m-%d")
-        check_time = bcfg.get("check_time", "10:00")
-        if local_now.strftime("%H:%M") == check_time and self._last_battery_day != today:
-            self._last_battery_day = today
-            await self.async_check_and_notify_batteries(force=False)
+        hhmm = local_now.strftime("%H:%M")
+
+        bcfg = self.store.data.get("battery", {})
+        if bcfg.get("enabled"):
+            check_time = bcfg.get("check_time", "10:00")
+            if hhmm == check_time and self._last_battery_day != today:
+                self._last_battery_day = today
+                await self.async_check_and_notify_batteries(force=False)
+
+        br = self.store.data.get("briefing", {})
+        if br.get("enabled"):
+            br_time = br.get("time", "08:30")
+            if hhmm == br_time and self._last_briefing_day != today:
+                self._last_briefing_day = today
+                await self.async_send_briefing(force=False)

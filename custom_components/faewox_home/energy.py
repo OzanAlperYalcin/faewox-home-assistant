@@ -209,10 +209,21 @@ class EnergyManager:
         day_of_year = max(1, dt_util.now().timetuple().tm_yday)
         projected_year_kwh = round((ytd_kwh / day_of_year) * 365, 0) if ytd_kwh > 0 else 0
 
+        # Rolling 7-day daily history persisted in store
+        today_str = dt_util.now().strftime("%Y-%m-%d")
+        today_cost = self._calc_daily_cost(total_today_kwh)
+        hist = list(cfg.get("daily_history") or [])
+        hist = [h for h in hist if isinstance(h, dict) and h.get("date") != today_str]
+        hist.append({"date": today_str, "kwh": round(total_today_kwh, 2), "cost": today_cost})
+        hist.sort(key=lambda x: x["date"])
+        hist = hist[-7:]
+        cfg["daily_history"] = hist
+
         self.snapshot = {
             "total_power": round(total_power, 1),
             "total_today_kwh": round(total_today_kwh, 3),
-            "today_cost": self._calc_daily_cost(total_today_kwh),
+            "today_cost": today_cost,
+            "daily_history": hist,
             "unit_price": round(self._current_unit_price(total_today_kwh), 2),
             "currency": tariff.get("currency", "₺"),
             "devices": device_rows,

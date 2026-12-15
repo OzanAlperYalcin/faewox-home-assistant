@@ -2003,6 +2003,26 @@
       const catEntries = Object.entries(cats).filter(([, v]) => Number(v) >= 0);
       const maxW = Math.max(100, Number(cfg.max_w || 2500));
       const loadPct = Math.max(4, Math.min(100, Math.round((watts / maxW) * 100)));
+      const showChart = cfg.show_chart === true;
+      const hist = Array.isArray(eSt?.attributes?.daily_history) ? eSt.attributes.daily_history : [];
+      const en = getLang(this._hass) === "en";
+      let chartHtml = "";
+      if (showChart && hist.length) {
+        const maxKwh = Math.max(0.1, ...hist.map((h) => Number(h.kwh || 0)));
+        const dayNames = en ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] : ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
+        chartHtml = `<div class="chart">${hist
+          .map((h, idx) => {
+            const d = new Date(h.date + "T12:00:00");
+            const lbl = Number.isNaN(d.getTime()) ? h.date.slice(5) : dayNames[d.getDay()];
+            const pctH = Math.max(12, Math.round((Number(h.kwh || 0) / maxKwh) * 100));
+            const isLast = idx === hist.length - 1;
+            return `<div class="cbar" title="${h.date}: ${h.kwh} kWh · ${h.cost} ${cur}">
+              <div class="btrack"><div class="bfill ${isLast ? "now" : ""}" style="height:${pctH}%"></div></div>
+              <span class="blbl">${lbl}</span>
+            </div>`;
+          })
+          .join("")}</div>`;
+      }
 
       this.shadowRoot.innerHTML = `
         <style>
@@ -2032,6 +2052,12 @@
           .cats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
           .cat { font-size: 11.5px; padding: 3px 9px; border-radius: 8px; background: rgba(255,255,255,.05); color: #D8DCE2; }
           .cat b { color: ${col}; }
+          .chart { display: flex; align-items: flex-end; gap: 6px; height: 52px; margin: 10px 0 8px; padding: 6px 8px; border-radius: 12px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.05); }
+          .cbar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; }
+          .btrack { flex: 1; width: 100%; max-width: 24px; display: flex; align-items: flex-end; background: rgba(255,255,255,.05); border-radius: 5px; overflow: hidden; }
+          .bfill { width: 100%; border-radius: 5px; background: ${col}77; transition: height .3s ease; }
+          .bfill.now { background: linear-gradient(180deg, #FDE047, ${col}); }
+          .blbl { font-size: 9.5px; color: #8B919A; font-weight: 600; }
           .epdk { display: flex; justify-content: space-between; font-size: 11px; color: #8B919A; border-top: 1px solid rgba(255,255,255,.06); padding-top: 8px; }
         </style>
         <div class="card" id="card">
@@ -2054,6 +2080,7 @@
               ? `<div class="cats">${catEntries.map(([k, v]) => `<span class="cat">${k}: <b>${Math.round(Number(v))} W</b></span>`).join("")}</div>`
               : ""
           }
+          ${chartHtml}
           <div class="epdk"><span>${getLang(this._hass) === "en" ? "Annual Limit" : "EPDK Yıllık Sınır"}</span><span>${ytdKwh} / 3000 kWh (${getLang(this._hass) === "en" ? `${epdkPct}%` : `%${epdkPct}`})</span></div>
         </div>
       `;
@@ -2916,6 +2943,9 @@
                       const pickVal = /^#[0-9a-fA-F]{6}$/.test(val) ? val : f.ph || "#DE541E";
                       return `<label class="fld">${lbl}<div class="row"><input type="color" data-cp="${f.key}" value="${pickVal}" /><input type="text" data-k="${f.key}" value="${val}" placeholder="${en ? "Auto" : "Otomatik"}" /></div></label>`;
                     }
+                    if (f.kind === "bool") {
+                      return `<label class="chk"><input type="checkbox" data-bk="${f.key}" ${Boolean(val) ? "checked" : ""} /> ${lbl}</label>`;
+                    }
                     return `<label class="fld">${lbl}<input type="${f.type || "text"}" data-k="${f.key}" value="${val}" /></label>`;
                   })
                   .join("")}
@@ -2931,6 +2961,9 @@
         });
         this.shadowRoot.querySelectorAll("[data-cp]").forEach((inp) => {
           inp.onchange = (e) => this._emit({ [inp.dataset.cp]: e.target.value });
+        });
+        this.shadowRoot.querySelectorAll("[data-bk]").forEach((inp) => {
+          inp.onchange = (e) => this._emit({ [inp.dataset.bk]: e.target.checked });
         });
         fields
           .filter((f) => f.kind === "icon")
@@ -2961,6 +2994,7 @@
       { key: "energy_entity", label: "Günlük Enerji Sensörü (kWh)", label_en: "Daily Energy Sensor (kWh)", domain: ["sensor"] },
       { key: "cost_entity", label: "Günlük Maliyet Sensörü (₺)", label_en: "Daily Cost Sensor", domain: ["sensor"] },
       { key: "max_w", label: "Maksimum Güç Ölçeği (W)", label_en: "Max Power Scale (W)", type: "number", def: 2500 },
+      { key: "show_chart", label: "7 Günlük Mini Grafiği Göster", label_en: "Show 7-Day Mini Chart", kind: "bool", def: false },
       { key: "icon", label: "İkon (boş = ⚡)", label_en: "Icon (empty = ⚡)", kind: "icon", ph: "faewox:lightning-bolt" },
       { key: "accent_color", label: "Kart Rengi", label_en: "Card Color", kind: "color", ph: "#F59E0B" },
     ],
@@ -3502,6 +3536,10 @@
         muted: true,
         accent_color: "#DE541E",
         icon: "mdi:cctv",
+        header_mode: "bar", // "bar" | "overlay"
+        auto_hide_controls: true,
+        show_clock: true,
+        click_lightbox: true,
         light_entity: "",
         privacy_entity: "",
         auto_privacy: false,
@@ -3653,12 +3691,50 @@
       }
     }
 
+    _openLightbox() {
+      const c = this._config || {};
+      const en = getLang(this._hass) === "en";
+      const ov = document.createElement("div");
+      ov.style.cssText =
+        "position:fixed;inset:0;z-index:99999;background:rgba(8,9,12,.86);backdrop-filter:blur(16px);display:grid;place-items:center;padding:20px;box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;";
+      ov.innerHTML = `
+        <div style="width:min(960px,96vw);background:#131417;border:1px solid rgba(255,255,255,.14);border-radius:22px;overflow:hidden;box-shadow:0 24px 64px rgba(0,0,0,.78);color:#ECEDEE">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid rgba(255,255,255,.08)">
+            <span style="display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:14px"><span style="width:8px;height:8px;border-radius:50%;background:#EF4444;box-shadow:0 0 8px #EF4444"></span>${c.title || "Camera"}</span>
+            <button type="button" id="lb-x" style="width:32px;height:32px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:#1B1D22;color:#ECEDEE;cursor:pointer;font-size:15px">✕</button>
+          </div>
+          <div id="lb-slot" style="width:100%;aspect-ratio:16/9;background:#0B0C0E;position:relative"></div>
+        </div>
+      `;
+      const close = () => ov.remove();
+      ov.onclick = (e) => { if (e.target === ov) close(); };
+      ov.querySelector("#lb-x").onclick = close;
+      document.body.appendChild(ov);
+      const lbSlot = ov.querySelector("#lb-slot");
+      if (customElements.get("webrtc-camera") && (c.url || c.entity)) {
+        const el = document.createElement("webrtc-camera");
+        const wcCfg = { ui: true, muted: false, style: "video{width:100%;height:100%;object-fit:contain;display:block;}" };
+        if (c.url) wcCfg.url = c.url;
+        if (c.entity) wcCfg.entity = c.entity;
+        if (typeof el.setConfig === "function") el.setConfig(wcCfg);
+        if (this._hass) el.hass = this._hass;
+        el.style.cssText = "display:block;width:100%;height:100%;";
+        lbSlot.appendChild(el);
+      } else {
+        lbSlot.innerHTML = `<div style="height:100%;display:grid;place-items:center;color:#9AA0A6">${en ? "No WebRTC stream" : "Yayın bulunamadı"}</div>`;
+      }
+    }
+
     _buildShell() {
       this._built = true;
       const c = this._config || {};
       const en = getLang(this._hass) === "en";
       const col = c.accent_color || "#DE541E";
       const ratio = c.aspect_ratio || "16/9";
+      const hMode = c.header_mode || "bar";
+      const autoHide = c.auto_hide_controls !== false;
+      const showClock = c.show_clock !== false;
+      const clickLb = c.click_lightbox !== false;
       const svgIc = resolveSvg(c.icon || "");
 
       this.shadowRoot.innerHTML = `
@@ -3667,13 +3743,20 @@
           @keyframes fwx-live-dot { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.82); } }
           @keyframes fwx-alert-ring { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,.55); } 50% { box-shadow: 0 0 0 6px rgba(239,68,68,.0); } }
           .card {
-            position: relative; overflow: hidden; border-radius: 22px; background: #0E0F12;
+            position: relative; overflow: hidden; border-radius: 22px; background: #131417;
             border: 1px solid rgba(255,255,255,.10); transition: border-color .2s, box-shadow .2s;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
             color: #ECEDEE;
           }
           .card.alert { border-color: rgba(239,68,68,.85); animation: fwx-alert-ring 1.5s infinite; }
-          .stage { position: relative; width: 100%; aspect-ratio: ${ratio}; background: #0B0C0E; overflow: hidden; }
+          .hd-bar {
+            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            padding: 10px 14px; background: linear-gradient(155deg, ${col}18 0%, #131417 65%);
+            border-bottom: 1px solid rgba(255,255,255,.07);
+          }
+          .hd-l { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+          .hd-l svg { width: 16px; height: 16px; display: block; }
+          .stage { position: relative; width: 100%; aspect-ratio: ${ratio}; background: #0B0C0E; overflow: hidden; ${clickLb ? "cursor:pointer;" : ""} }
           .slot { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
           .top-bar {
             position: absolute; top: 10px; left: 10px; right: 10px; z-index: 4;
@@ -3686,9 +3769,9 @@
             border: 1px solid rgba(255,255,255,.12); color: #ECEDEE;
           }
           .pill svg { width: 15px; height: 15px; display: block; }
-          .ldot { width: 7px; height: 7px; border-radius: 50%; background: #EF4444; box-shadow: 0 0 8px #EF4444; animation: fwx-live-dot 1.6s infinite; }
+          .ldot { width: 7px; height: 7px; border-radius: 50%; background: #EF4444; box-shadow: 0 0 8px #EF4444; animation: fwx-live-dot 1.6s infinite; flex: none; }
           .ldot.off { background: #64748B; box-shadow: none; animation: none; }
-          .clk { font-variant-numeric: tabular-nums; font-size: 11px; color: #D8DCE2; font-weight: 600; }
+          .clk { font-variant-numeric: tabular-nums; font-size: 11px; color: #9AA0A6; font-weight: 600; }
           .privacy-ov {
             position: absolute; inset: 0; z-index: 3; display: none; flex-direction: column;
             align-items: center; justify-content: center; gap: 8px; cursor: pointer;
@@ -3705,12 +3788,14 @@
           .ctrl-bar {
             position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 4;
             display: flex; align-items: center; justify-content: space-between; gap: 6px;
-            opacity: .92; transition: opacity .15s;
+            opacity: ${autoHide ? "0" : "0.94"}; transform: translateY(${autoHide ? "6px" : "0"});
+            transition: opacity .18s ease, transform .18s ease;
           }
+          .stage:hover .ctrl-bar, .stage:focus-within .ctrl-bar, .card.priv-on .ctrl-bar { opacity: .96; transform: translateY(0); }
           .ctrl-grp {
             display: inline-flex; align-items: center; gap: 5px; padding: 4px; border-radius: 14px;
-            background: rgba(15,16,20,.74); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-            border: 1px solid rgba(255,255,255,.11);
+            background: rgba(15,16,20,.78); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255,255,255,.12);
           }
           .cbtn {
             width: 30px; height: 30px; border-radius: 10px; border: 1px solid transparent;
@@ -3722,6 +3807,18 @@
           .cbtn.lit { background: rgba(245,158,11,.26); border-color: rgba(245,158,11,.65); color: #FBBF24; }
         </style>
         <div class="card" id="card">
+          ${
+            hMode === "bar"
+              ? `<div class="hd-bar">
+                  <span class="hd-l">
+                    <span class="ldot" id="ldot"></span>
+                    ${svgIc || `<ha-icon icon="${c.icon || "mdi:cctv"}" style="--mdc-icon-size:16px;color:${col}"></ha-icon>`}
+                    <span>${c.title || "Camera"}</span>
+                  </span>
+                  ${showClock ? `<span class="clk" id="cam-clk">${new Date().toLocaleTimeString(en ? "en-GB" : "tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>` : ""}
+                </div>`
+              : ""
+          }
           <div class="stage" id="stage">
             <div class="slot" id="player-slot"></div>
             <div class="privacy-ov" id="priv-ov">
@@ -3729,15 +3826,19 @@
               <div class="p-ttl">${en ? "Privacy Mode Active" : "Gizlilik Modu Aktif"}</div>
               <div class="p-sub">${en ? "Tap to reveal live stream" : "Canlı yayını açmak için tıkla"}</div>
             </div>
-            <div class="top-bar">
-              <span class="pill">
-                <span class="ldot" id="ldot"></span>
-                ${svgIc || `<ha-icon icon="${c.icon || "mdi:cctv"}" style="--mdc-icon-size:15px;color:${col}"></ha-icon>`}
-                <span>${c.title || "Camera"}</span>
-              </span>
-              <span class="pill clk" id="cam-clk">${new Date().toLocaleTimeString(en ? "en-GB" : "tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
-            </div>
-            <div class="ctrl-bar">
+            ${
+              hMode === "overlay"
+                ? `<div class="top-bar">
+                    <span class="pill">
+                      <span class="ldot" id="ldot"></span>
+                      ${svgIc || `<ha-icon icon="${c.icon || "mdi:cctv"}" style="--mdc-icon-size:15px;color:${col}"></ha-icon>`}
+                      <span>${c.title || "Camera"}</span>
+                    </span>
+                    ${showClock ? `<span class="pill clk" id="cam-clk">${new Date().toLocaleTimeString(en ? "en-GB" : "tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>` : ""}
+                  </div>`
+                : ""
+            }
+            <div class="ctrl-bar" id="ctrl-bar">
               <div class="ctrl-grp">
                 <button type="button" class="cbtn" id="btn-mute" title="${en ? "Mute / Unmute" : "Ses Aç / Kapat"}"><ha-icon id="ic-mute" icon="mdi:volume-off" style="--mdc-icon-size:17px"></ha-icon></button>
                 <button type="button" class="cbtn" id="btn-snap" title="${en ? "Save Snapshot" : "Anlık Fotoğraf İndir"}"><ha-icon icon="mdi:camera-outline" style="--mdc-icon-size:17px"></ha-icon></button>
@@ -3746,38 +3847,44 @@
               <div class="ctrl-grp">
                 <button type="button" class="cbtn" id="btn-priv" title="${en ? "Privacy Shield" : "Gizlilik Perdesi"}"><ha-icon icon="mdi:eye-off-outline" style="--mdc-icon-size:17px"></ha-icon></button>
                 <button type="button" class="cbtn" id="btn-reload" title="${en ? "Reload Stream" : "Yayını Yenile"}"><ha-icon icon="mdi:refresh" style="--mdc-icon-size:17px"></ha-icon></button>
-                <button type="button" class="cbtn" id="btn-fs" title="${en ? "Fullscreen" : "Tam Ekran"}"><ha-icon icon="mdi:fullscreen" style="--mdc-icon-size:18px"></ha-icon></button>
+                <button type="button" class="cbtn" id="btn-fs" title="${en ? "Enlarge / Fullscreen" : "Büyüt / Tam Ekran"}"><ha-icon icon="mdi:fullscreen" style="--mdc-icon-size:18px"></ha-icon></button>
               </div>
             </div>
           </div>
         </div>
       `;
 
-      this.shadowRoot.getElementById("priv-ov").onclick = () => {
+      const stop = (fn) => (e) => { e.stopPropagation(); fn(e); };
+      if (clickLb) {
+        this.shadowRoot.getElementById("stage").onclick = () => {
+          if (!this._isPrivacyOn()) this._openLightbox();
+        };
+      }
+      this.shadowRoot.getElementById("priv-ov").onclick = stop(() => {
         this._manualPrivacy = false;
         this._syncDynamic();
-      };
-      this.shadowRoot.getElementById("btn-priv").onclick = () => {
+      });
+      this.shadowRoot.getElementById("btn-priv").onclick = stop(() => {
         this._manualPrivacy = !this._isPrivacyOn();
         this._syncDynamic();
-      };
-      this.shadowRoot.getElementById("btn-mute").onclick = () => {
+      });
+      this.shadowRoot.getElementById("btn-mute").onclick = stop(() => {
         this._muted = !this._muted;
         const v = this._findVideoEl();
         if (v) v.muted = this._muted;
         this._syncDynamic();
-      };
-      this.shadowRoot.getElementById("btn-snap").onclick = () => this._takeSnapshot();
-      this.shadowRoot.getElementById("btn-reload").onclick = () => this._mountPlayer(true);
-      this.shadowRoot.getElementById("btn-fs").onclick = () => this._toggleFullscreen();
+      });
+      this.shadowRoot.getElementById("btn-snap").onclick = stop(() => this._takeSnapshot());
+      this.shadowRoot.getElementById("btn-reload").onclick = stop(() => this._mountPlayer(true));
+      this.shadowRoot.getElementById("btn-fs").onclick = stop(() => (clickLb ? this._openLightbox() : this._toggleFullscreen()));
       const lBtn = this.shadowRoot.getElementById("btn-light");
       if (lBtn) {
-        lBtn.onclick = () => {
+        lBtn.onclick = stop(() => {
           if (this._hass && c.light_entity) {
             const dom = c.light_entity.split(".")[0];
             this._hass.callService(dom === "light" ? "light" : "homeassistant", "toggle", { entity_id: c.light_entity });
           }
-        };
+        });
       }
     }
 
@@ -3788,6 +3895,7 @@
       const priv = this._isPrivacyOn();
       const alertOn = Boolean(c.alert_entity && this._hass?.states[c.alert_entity]?.state === "on");
       card.classList.toggle("alert", alertOn);
+      card.classList.toggle("priv-on", priv);
       this.shadowRoot.getElementById("priv-ov")?.classList.toggle("show", priv);
       this.shadowRoot.getElementById("ldot")?.classList.toggle("off", priv);
       this.shadowRoot.getElementById("btn-priv")?.classList.toggle("on", priv);
@@ -3849,22 +3957,33 @@
             <summary>${en ? "2. Design & Quick Controls" : "2. Tasarım & Hızlı Kontroller"}</summary>
             <div class="acc-body">
               <div class="g2">
+                <label class="fld">${en ? "Header Style" : "Başlık Konumu"}
+                  <select id="header_mode">
+                    <option value="bar" ${(c.header_mode || "bar") === "bar" ? "selected" : ""}>${en ? "Top Obsidian Bar (Clean)" : "Üst Çubuk (Video Tertemiz)"}</option>
+                    <option value="overlay" ${c.header_mode === "overlay" ? "selected" : ""}>${en ? "Floating Over Video" : "Video Üstü Rozet"}</option>
+                  </select>
+                </label>
+                <label class="fld">${en ? "Quick Room Light Button" : "Hızlı Oda Işığı Butonu"}
+                  <select id="light_entity"><option value="">${en ? "None" : "Yok"}</option>${lights.map((e) => `<option value="${e}" ${c.light_entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+              </div>
+              <div class="g2">
                 <label class="fld">${en ? "Accent Color" : "Vurgu Rengi"}
                   <div class="row">
                     <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#DE541E"}" />
                     <input id="accent_color" type="text" value="${c.accent_color || "#DE541E"}" />
                   </div>
                 </label>
-                <label class="fld">${en ? "Quick Room Light Button" : "Hızlı Oda Işığı Butonu"}
-                  <select id="light_entity"><option value="">${en ? "None" : "Yok"}</option>${lights.map((e) => `<option value="${e}" ${c.light_entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                <label class="fld">${en ? "Icon" : "İkon"}
+                  <div class="row">
+                    <div class="pv">${icSvg || `<ha-icon icon="${c.icon || "mdi:cctv"}" style="--mdc-icon-size:20px"></ha-icon>`}</div>
+                    <input id="icon" type="text" value="${c.icon || "mdi:cctv"}" placeholder="mdi:cctv" />
+                  </div>
                 </label>
               </div>
-              <label class="fld">${en ? "Icon" : "İkon"}
-                <div class="row">
-                  <div class="pv">${icSvg || `<ha-icon icon="${c.icon || "mdi:cctv"}" style="--mdc-icon-size:20px"></ha-icon>`}</div>
-                  <input id="icon" type="text" value="${c.icon || "mdi:cctv"}" placeholder="mdi:cctv" />
-                </div>
-              </label>
+              <label class="chk"><input id="auto_hide_controls" type="checkbox" ${c.auto_hide_controls !== false ? "checked" : ""} /> ${en ? "Auto-hide controls (show on hover)" : "Kontrolleri otomatik gizle (üzerine gelince aç)"}</label>
+              <label class="chk"><input id="show_clock" type="checkbox" ${c.show_clock !== false ? "checked" : ""} /> ${en ? "Show live clock" : "Canlı saati göster"}</label>
+              <label class="chk"><input id="click_lightbox" type="checkbox" ${c.click_lightbox !== false ? "checked" : ""} /> ${en ? "Open Obsidian Lightbox Pop-up on click" : "Tıklayınca Obsidian Büyük Pop-up aç"}</label>
             </div>
           </details>
 
@@ -3885,17 +4004,283 @@
         </div>
       `;
 
-      ["title", "aspect_ratio", "url", "entity", "accent_color", "light_entity", "icon", "privacy_entity", "alert_entity"].forEach((k) => {
+      ["title", "aspect_ratio", "url", "entity", "header_mode", "accent_color", "light_entity", "icon", "privacy_entity", "alert_entity"].forEach((k) => {
         this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
       });
       this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
-      this.shadowRoot.getElementById("muted").onchange = (e) => this._emit({ muted: e.target.checked });
-      this.shadowRoot.getElementById("auto_privacy").onchange = (e) => this._emit({ auto_privacy: e.target.checked });
+      ["muted", "auto_privacy", "auto_hide_controls", "show_clock", "click_lightbox"].forEach((k) => {
+        this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.checked });
+      });
+      attachIconPicker(this.shadowRoot, this.shadowRoot.getElementById("icon"), (val) => this._emit({ icon: val }));
+    }
+  }
+
+  // =========================================================================
+  // 9. Obsidian Smart TV & Media Player Card (`custom:faewox-media-card`)
+  //    Supports media_player.* + optional companion power/volume/mute/soundbar switches!
+  // =========================================================================
+  class FaewoxMediaCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._hass = null;
+    }
+
+    static getConfigElement() {
+      return document.createElement("faewox-media-card-editor");
+    }
+
+    static getStubConfig(hass) {
+      const mp = hass ? Object.keys(hass.states).find((e) => e.startsWith("media_player.")) || "" : "";
+      return {
+        entity: mp,
+        name: "TV & Medya",
+        icon: "faewox:tv-ambient-sync",
+        accent_color: "#38BDF8",
+        power_entity: "",
+        sound_entity: "",
+        volume_entity: "",
+        mute_entity: "",
+      };
+    }
+
+    setConfig(c) {
+      this._config = Object.assign(FaewoxMediaCard.getStubConfig(), c || {});
+      this._render();
+    }
+
+    set hass(h) {
+      this._hass = h;
+      this._render();
+    }
+
+    getCardSize() {
+      return 3;
+    }
+
+    getGridOptions() {
+      return { columns: 12, min_columns: 6 };
+    }
+
+    _render() {
+      const c = this._config || {};
+      const en = getLang(this._hass) === "en";
+      const st = this._hass && c.entity ? this._hass.states[c.entity] : null;
+      const a = (st && st.attributes) || {};
+      const pSt = this._hass && c.power_entity ? this._hass.states[c.power_entity] : null;
+      const sSt = this._hass && c.sound_entity ? this._hass.states[c.sound_entity] : null;
+      const vSt = this._hass && c.volume_entity ? this._hass.states[c.volume_entity] : null;
+      const mSt = this._hass && c.mute_entity ? this._hass.states[c.mute_entity] : null;
+
+      const mpOn = st && !["off", "unavailable", "unknown", "standby"].includes(st.state);
+      const isOn = pSt ? pSt.state === "on" || Boolean(mpOn) : Boolean(mpOn);
+      const playing = st?.state === "playing";
+      const col = c.accent_color || (playing ? "#DE541E" : "#38BDF8");
+      const name = c.name || a.friendly_name || (en ? "TV & Media" : "TV & Medya");
+      const art = a.entity_picture || "";
+      const mediaTitle = a.media_title || a.app_name || a.source || (isOn ? (playing ? (en ? "Playing" : "Oynatılıyor") : en ? "On" : "Açık") : en ? "Off" : "Kapalı");
+      const mediaSub = a.media_artist || a.media_series_title || (st?.state === "unavailable" ? (en ? "Offline / Standby" : "Çevrimdışı / Beklemede") : a.source || "");
+      const volPct =
+        a.volume_level != null
+          ? Math.round(Number(a.volume_level) * 100)
+          : vSt && !Number.isNaN(Number(vSt.state))
+          ? Math.round(Number(vSt.state))
+          : 30;
+      const muted = a.is_volume_muted === true || mSt?.state === "on";
+      const sources = Array.isArray(a.source_list) ? a.source_list : [];
+      const soundOn = sSt?.state === "on";
+      const svgIc = resolveSvg(c.icon || "faewox:tv-ambient-sync");
+
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host { display: block; }
+          .card {
+            background: linear-gradient(155deg, ${isOn ? col + "24" : "rgba(255,255,255,.04)"} 0%, #131417 58%);
+            border: 1px solid ${isOn ? col + "55" : "rgba(255,255,255,.09)"};
+            border-radius: 22px; padding: 15px 16px; display: grid; gap: 12px;
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+            color: #ECEDEE;
+          }
+          .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+          .l { display: flex; align-items: center; gap: 12px; min-width: 0; }
+          .art {
+            width: 48px; height: 48px; border-radius: 14px; overflow: hidden; flex: none;
+            background: ${isOn ? col + "22" : "#18191D"}; border: 1px solid ${isOn ? col + "55" : "rgba(255,255,255,.09)"};
+            display: grid; place-items: center;
+          }
+          .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+          .art svg { width: 24px; height: 24px; display: block; }
+          .meta { min-width: 0; }
+          .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: ${isOn ? col : "#7C818A"}; font-weight: 700; }
+          .ttl { font-size: 14.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+          .sub { font-size: 11.5px; color: #9AA0A6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+          .rbtns { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+          .ibtn {
+            height: 34px; min-width: 34px; padding: 0 9px; border-radius: 11px;
+            border: 1px solid rgba(255,255,255,.10); background: #18191D; color: #D8DCE2;
+            display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+            font-size: 11.5px; font-weight: 700; cursor: pointer;
+          }
+          .ibtn:hover { background: #22252C; }
+          .ibtn.on { background: ${col}24; border-color: ${col}66; color: ${col}; }
+          .ibtn.snd { background: rgba(245,158,11,.20); border-color: rgba(245,158,11,.55); color: #FBBF24; }
+          .ctrl { display: grid; grid-template-columns: 36px 42px 36px 1fr; gap: 8px; align-items: center; }
+          .vol-row { display: flex; align-items: center; gap: 8px; }
+          input[type="range"] { flex: 1; accent-color: ${col}; height: 5px; cursor: pointer; }
+          select.src {
+            width: 100%; height: 34px; border-radius: 10px; border: 1px solid rgba(255,255,255,.10);
+            background: #18191D; color: #ECEDEE; font-size: 12.5px; font-weight: 600; padding: 0 10px;
+          }
+        </style>
+        <div class="card">
+          <div class="top">
+            <div class="l" id="open-info" style="cursor:pointer">
+              <div class="art">${art ? `<img src="${art}" alt="${name}"/>` : svgIc || `<ha-icon icon="mdi:television" style="--mdc-icon-size:24px;color:${col}"></ha-icon>`}</div>
+              <div class="meta">
+                <div class="lbl">${name}</div>
+                <div class="ttl">${mediaTitle}</div>
+                ${mediaSub ? `<div class="sub">${mediaSub}</div>` : ""}
+              </div>
+            </div>
+            <div class="rbtns">
+              ${c.sound_entity ? `<button type="button" class="ibtn ${soundOn ? "snd" : ""}" id="btn-snd" title="${en ? "Sound System" : "Ses Sistemi"}"><ha-icon icon="mdi:speaker" style="--mdc-icon-size:17px"></ha-icon></button>` : ""}
+              <button type="button" class="ibtn ${isOn ? "on" : ""}" id="btn-pwr" title="${en ? "Power" : "Aç / Kapat"}"><ha-icon icon="mdi:power" style="--mdc-icon-size:18px"></ha-icon></button>
+            </div>
+          </div>
+
+          <div class="ctrl">
+            <button type="button" class="ibtn" id="btn-prev"><ha-icon icon="mdi:skip-previous" style="--mdc-icon-size:18px"></ha-icon></button>
+            <button type="button" class="ibtn ${playing ? "on" : ""}" id="btn-play"><ha-icon icon="${playing ? "mdi:pause" : "mdi:play"}" style="--mdc-icon-size:20px"></ha-icon></button>
+            <button type="button" class="ibtn" id="btn-next"><ha-icon icon="mdi:skip-next" style="--mdc-icon-size:18px"></ha-icon></button>
+            <div class="vol-row">
+              <button type="button" class="ibtn ${muted ? "on" : ""}" id="btn-mute" style="min-width:32px;height:32px;padding:0"><ha-icon icon="${muted ? "mdi:volume-off" : "mdi:volume-high"}" style="--mdc-icon-size:16px"></ha-icon></button>
+              <input type="range" id="vol" min="0" max="100" value="${volPct}" />
+            </div>
+          </div>
+
+          ${
+            sources.length
+              ? `<select class="src" id="src">${sources.map((s) => `<option value="${s}" ${a.source === s ? "selected" : ""}>${s}</option>`).join("")}</select>`
+              : ""
+          }
+        </div>
+      `;
+
+      const callMp = (svc, data = {}) => {
+        if (this._hass && c.entity) this._hass.callService("media_player", svc, Object.assign({ entity_id: c.entity }, data));
+      };
+      this.shadowRoot.getElementById("open-info").onclick = () => {
+        const target = c.entity || c.power_entity;
+        if (target) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: target } }));
+      };
+      this.shadowRoot.getElementById("btn-pwr").onclick = () => {
+        if (!this._hass) return;
+        if (c.power_entity) this._hass.callService("homeassistant", "toggle", { entity_id: c.power_entity });
+        else if (c.entity) callMp("toggle");
+      };
+      const sndBtn = this.shadowRoot.getElementById("btn-snd");
+      if (sndBtn) {
+        sndBtn.onclick = () => {
+          if (this._hass && c.sound_entity) this._hass.callService("homeassistant", "toggle", { entity_id: c.sound_entity });
+        };
+      }
+      this.shadowRoot.getElementById("btn-prev").onclick = () => callMp("media_previous_track");
+      this.shadowRoot.getElementById("btn-play").onclick = () => callMp("media_play_pause");
+      this.shadowRoot.getElementById("btn-next").onclick = () => callMp("media_next_track");
+      this.shadowRoot.getElementById("btn-mute").onclick = () => {
+        if (c.mute_entity && this._hass) this._hass.callService("homeassistant", "toggle", { entity_id: c.mute_entity });
+        else callMp("volume_mute", { is_volume_muted: !muted });
+      };
+      this.shadowRoot.getElementById("vol").onchange = (e) => {
+        const val = Number(e.target.value);
+        if (c.volume_entity && this._hass) this._hass.callService("number", "set_value", { entity_id: c.volume_entity, value: val });
+        else callMp("volume_set", { volume_level: val / 100 });
+      };
+      const srcEl = this.shadowRoot.getElementById("src");
+      if (srcEl) srcEl.onchange = (e) => callMp("select_source", { source: e.target.value });
+    }
+  }
+
+  class FaewoxMediaCardEditor extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; this._hass = null; }
+    setConfig(c) { this._config = Object.assign(FaewoxMediaCard.getStubConfig(), c || {}); this._render(); }
+    set hass(h) { this._hass = h; if (!this.shadowRoot.innerHTML) this._render(); }
+    _emit(p) {
+      this._config = Object.assign({}, this._config, p);
+      this.dispatchEvent(new CustomEvent("config-changed", { bubbles: true, composed: true, detail: { config: this._config } }));
+      this._render();
+    }
+    _render() {
+      const c = this._config || {};
+      const en = getLang(this._hass) === "en";
+      const all = this._hass ? Object.keys(this._hass.states).sort() : [];
+      const mps = all.filter((e) => e.startsWith("media_player."));
+      const sws = all.filter((e) => e.startsWith("switch."));
+      const nums = all.filter((e) => e.startsWith("number."));
+      const icSvg = resolveSvg(c.icon || "faewox:tv-ambient-sync");
+      this.shadowRoot.innerHTML = `
+        <style>${ACCORDION_CSS}</style>
+        <div class="wrap">
+          <details class="acc" open>
+            <summary>${en ? "1. TV / Media Player" : "1. TV / Medya Oynatıcı"}</summary>
+            <div class="acc-body">
+              <div class="g2">
+                <label class="fld">${en ? "Media Player Entity" : "Medya Varlığı (media_player)"}
+                  <select id="entity"><option value="">${en ? "None" : "Yok"}</option>${mps.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+                <label class="fld">${en ? "Title" : "Başlık"}<input id="name" type="text" value="${c.name || ""}" placeholder="Philips TV" /></label>
+              </div>
+              <div class="g2">
+                <label class="fld">${en ? "Accent Color" : "Vurgu Rengi"}
+                  <div class="row">
+                    <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#38BDF8"}" />
+                    <input id="accent_color" type="text" value="${c.accent_color || "#38BDF8"}" />
+                  </div>
+                </label>
+                <label class="fld">${en ? "Icon" : "İkon"}
+                  <div class="row">
+                    <div class="pv">${icSvg || `<ha-icon icon="${c.icon || "mdi:television"}" style="--mdc-icon-size:20px"></ha-icon>`}</div>
+                    <input id="icon" type="text" value="${c.icon || "faewox:tv-ambient-sync"}" />
+                  </div>
+                </label>
+              </div>
+            </div>
+          </details>
+          <details class="acc">
+            <summary>${en ? "2. Companion Switches (Soundbar / Matter TV)" : "2. Yardımcı Kontroller (Ses Sistemi / Matter TV)"}</summary>
+            <div class="acc-body">
+              <div class="g2">
+                <label class="fld">${en ? "Sound System Switch" : "TV Ses Sistemi Prizi"}
+                  <select id="sound_entity"><option value="">${en ? "None" : "Yok"}</option>${sws.map((e) => `<option value="${e}" ${c.sound_entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+                <label class="fld">${en ? "TV Power Switch (optional)" : "TV Güç Anahtarı (opsiyonel)"}
+                  <select id="power_entity"><option value="">${en ? "Use Media Player" : "Medya Varlığını Kullan"}</option>${sws.map((e) => `<option value="${e}" ${c.power_entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+              </div>
+              <div class="g2">
+                <label class="fld">${en ? "Volume Number Entity (optional)" : "Ses Seviyesi (number, opsiyonel)"}
+                  <select id="volume_entity"><option value="">${en ? "Use Media Player" : "Medya Varlığını Kullan"}</option>${nums.map((e) => `<option value="${e}" ${c.volume_entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+                <label class="fld">${en ? "Mute Switch (optional)" : "Sessize Alma Anahtarı (opsiyonel)"}
+                  <select id="mute_entity"><option value="">${en ? "Use Media Player" : "Medya Varlığını Kullan"}</option>${sws.map((e) => `<option value="${e}" ${c.mute_entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+              </div>
+            </div>
+          </details>
+        </div>
+      `;
+      ["entity", "name", "accent_color", "icon", "sound_entity", "power_entity", "volume_entity", "mute_entity"].forEach((k) => {
+        this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
+      });
+      this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
       attachIconPicker(this.shadowRoot, this.shadowRoot.getElementById("icon"), (val) => this._emit({ icon: val }));
     }
   }
 
   // Register all cards & editors
+  if (!customElements.get("faewox-media-card")) customElements.define("faewox-media-card", FaewoxMediaCard);
+  if (!customElements.get("faewox-media-card-editor")) customElements.define("faewox-media-card-editor", FaewoxMediaCardEditor);
   if (!customElements.get("faewox-camera-card")) customElements.define("faewox-camera-card", FaewoxCameraCard);
   if (!customElements.get("faewox-camera-card-editor")) customElements.define("faewox-camera-card-editor", FaewoxCameraCardEditor);
   if (!customElements.get("faewox-mobile-nav-card")) customElements.define("faewox-mobile-nav-card", FaewoxMobileNavCard);
@@ -3922,7 +4307,8 @@
     { type: "faewox-person-card", name: "Faewox Kişi Kartı", description: "Obsidian uyumlu kişi + evde/dışarıda + pil kartı", preview: true },
     { type: "faewox-select-card", name: "Faewox Seçim Kutusu", description: "Obsidian uyumlu renkli sahne/seçim kutusu kartı", preview: true },
     { type: "faewox-mobile-nav-card", name: "Faewox Mobil Alt Menü (Footer)", description: "Mobil uygulama görünümlü cam efektli alt gezinme çubuğu", preview: true },
-    { type: "faewox-camera-card", name: "Faewox Akıllı Kamera Kartı", description: "Obsidian WebRTC kamera: Canlı rozet, Gizlilik perdesi, Snapshot, Hızlı Işık ve Hareket uyarısı", preview: true },
+    { type: "faewox-camera-card", name: "Faewox Akıllı Kamera Kartı", description: "Obsidian WebRTC kamera: Üst Çubuk/Video Üstü, Lightbox, Gizlilik, Snapshot ve Hızlı Işık", preview: true },
+    { type: "faewox-media-card", name: "Faewox Akıllı TV & Medya Kartı", description: "Obsidian TV, Ses Sistemi & Medya oynatıcı kartı (kapak görseli, ses, kaynak seçici)", preview: true },
   ].forEach((meta) => {
     if (!window.customCards.some((c) => c.type === meta.type)) window.customCards.push(meta);
   });
