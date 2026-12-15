@@ -4352,7 +4352,676 @@
     }
   }
 
+  // =========================================================================
+  // 10. Landscape Phone Kiosk Deck + Built-in Header/Sidebar Hider (`custom:faewox-kiosk-card`)
+  // =========================================================================
+  function applyFaewoxKioskChrome(hideHeader, hideSidebar) {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const isEdit = sp.get("edit") === "1" || sp.get("kiosk") === "0";
+      const ha = document.querySelector("home-assistant");
+      const main = ha?.shadowRoot?.querySelector("home-assistant-main");
+      const drawer = main?.shadowRoot?.querySelector("ha-drawer");
+      const panel = drawer?.querySelector("partial-panel-resolver")?.querySelector("ha-panel-lovelace");
+      const huiRoot = panel?.shadowRoot?.querySelector("hui-root");
+
+      const setStyle = (root, id, css) => {
+        if (!root) return;
+        let st = root.querySelector(`#${id}`);
+        if (!css) {
+          if (st) st.remove();
+          return;
+        }
+        if (!st) {
+          st = document.createElement("style");
+          st.id = id;
+          root.appendChild(st);
+        }
+        if (st.textContent !== css) st.textContent = css;
+      };
+
+      if (isEdit || (!hideHeader && !hideSidebar)) {
+        setStyle(huiRoot?.shadowRoot, "faewox-kiosk-hdr", "");
+        setStyle(drawer?.shadowRoot, "faewox-kiosk-sbr", "");
+        return;
+      }
+
+      setStyle(
+        huiRoot?.shadowRoot,
+        "faewox-kiosk-hdr",
+        hideHeader
+          ? `.header { display: none !important; height: 0 !important; }
+             #view { min-height: 100dvh !important; padding-top: 0 !important; margin-top: 0 !important; }
+             :host { --header-height: 0px !important; }`
+          : ""
+      );
+
+      setStyle(
+        drawer?.shadowRoot,
+        "faewox-kiosk-sbr",
+        hideSidebar
+          ? `.mdc-drawer { display: none !important; width: 0 !important; }
+             .mdc-drawer-app-content { margin-left: 0 !important; padding-left: 0 !important; }`
+          : ""
+      );
+    } catch (_) {}
+  }
+
+  class FaewoxKioskCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._hass = null;
+      this._built = false;
+      this._camMounted = false;
+      this._chromeUnlocked = false;
+    }
+
+    static getConfigElement() {
+      return document.createElement("faewox-kiosk-card-editor");
+    }
+
+    static getStubConfig() {
+      return {
+        hide_header: true,
+        hide_sidebar: true,
+        weather_entity: "weather.forecast_evim",
+        temp_entity: "sensor.atc_1161_temperature",
+        humidity_entity: "sensor.atc_1161_humidity",
+        climate_entity: "climate.sonoff_kurukontak_kombi_kombi",
+        heater_entity: "switch.0x6ce4a4fffe6d065d",
+        power_entity: "sensor.faewox_ev_gucu",
+        cost_entity: "sensor.faewox_gunluk_maliyet",
+        door_entity: "binary_sensor.0xa4c138110e8fc7ba_contact",
+        washer_entity: "sensor.camasir_makinesi_durumu",
+        cover_entity: "cover.sonoff_100240015e",
+        cover_invert: true,
+        scene_entity: "input_select.cave_sahne_secici",
+        camera_url: "",
+        camera_entity: "",
+        camera_title: "Cave Camera",
+        home_path: "/dashboard-evim/0",
+        lights: [],
+      };
+    }
+
+    setConfig(c) {
+      this._config = Object.assign(FaewoxKioskCard.getStubConfig(), c || {});
+      this._built = false;
+      this._camMounted = false;
+      this._applyChrome();
+      this._buildShell();
+      this._sync();
+    }
+
+    set hass(h) {
+      this._hass = h;
+      if (!this._built) this._buildShell();
+      this._applyChrome();
+      this._sync();
+    }
+
+    connectedCallback() {
+      this._applyChrome();
+      this._chromeT = setInterval(() => this._applyChrome(), 1200);
+      this._clkT = setInterval(() => this._syncClock(), 1000);
+    }
+
+    disconnectedCallback() {
+      clearInterval(this._chromeT);
+      clearInterval(this._clkT);
+      applyFaewoxKioskChrome(false, false);
+    }
+
+    getCardSize() {
+      return 6;
+    }
+
+    _applyChrome() {
+      const c = this._config || {};
+      if (this._chromeUnlocked) {
+        applyFaewoxKioskChrome(false, false);
+      } else {
+        applyFaewoxKioskChrome(c.hide_header !== false, c.hide_sidebar !== false);
+      }
+    }
+
+    _openMoreInfo(eid) {
+      if (eid) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: eid } }));
+    }
+
+    _openCameraLightbox() {
+      const c = this._config || {};
+      if (!c.camera_url && !c.camera_entity) return;
+      const ov = document.createElement("div");
+      ov.style.cssText =
+        "position:fixed;inset:0;z-index:99999;background:rgba(8,9,12,.90);backdrop-filter:blur(16px);display:grid;place-items:center;padding:12px;box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;";
+      ov.innerHTML = `
+        <div style="width:min(920px,96vw);max-height:94dvh;background:#131417;border:1px solid rgba(255,255,255,.14);border-radius:20px;overflow:hidden;box-shadow:0 24px 64px rgba(0,0,0,.82);color:#ECEDEE;display:flex;flex-direction:column">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 14px;border-bottom:1px solid rgba(255,255,255,.08);flex:none">
+            <span style="display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:13px"><span style="width:8px;height:8px;border-radius:50%;background:#EF4444;box-shadow:0 0 8px #EF4444"></span>${c.camera_title || "Camera"}</span>
+            <button type="button" id="klb-x" style="width:30px;height:30px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:#1B1D22;color:#ECEDEE;cursor:pointer;font-size:14px">✕</button>
+          </div>
+          <div id="klb-slot" style="width:100%;aspect-ratio:16/9;max-height:calc(94dvh - 48px);background:#0B0C0E"></div>
+        </div>
+      `;
+      const close = () => { ov.remove(); this._mountCam(true); };
+      ov.onclick = (e) => { if (e.target === ov) close(); };
+      ov.querySelector("#klb-x").onclick = close;
+      document.body.appendChild(ov);
+      const slot = ov.querySelector("#klb-slot");
+      if (customElements.get("webrtc-camera")) {
+        const el = document.createElement("webrtc-camera");
+        const cfg = { ui: true, muted: false, style: "video{width:100%;height:100%;object-fit:contain;display:block;}" };
+        if (c.camera_url) cfg.url = c.camera_url;
+        if (c.camera_entity) cfg.entity = c.camera_entity;
+        if (typeof el.setConfig === "function") el.setConfig(cfg);
+        if (this._hass) el.hass = this._hass;
+        el.style.cssText = "display:block;width:100%;height:100%;";
+        slot.appendChild(el);
+      }
+    }
+
+    _mountCam(force = false) {
+      const slot = this.shadowRoot.getElementById("k-cam-slot");
+      if (!slot) return;
+      if (this._camMounted && !force) return;
+      const c = this._config || {};
+      slot.innerHTML = "";
+      if (customElements.get("webrtc-camera") && (c.camera_url || c.camera_entity)) {
+        this._camMounted = true;
+        const el = document.createElement("webrtc-camera");
+        const wcCfg = {
+          ui: false,
+          muted: true,
+          style:
+            "video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;} video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;} .mode,.status,.header{display:none!important;}",
+        };
+        if (c.camera_url) wcCfg.url = c.camera_url;
+        if (c.camera_entity) wcCfg.entity = c.camera_entity;
+        if (typeof el.setConfig === "function") el.setConfig(wcCfg);
+        if (this._hass) el.hass = this._hass;
+        el.style.cssText = "display:block;width:100%;height:100%;pointer-events:none;";
+        slot.appendChild(el);
+      } else if (c.camera_entity && this._hass?.states?.[c.camera_entity]?.attributes?.entity_picture) {
+        this._camMounted = true;
+        const img = document.createElement("img");
+        img.src = this._hass.states[c.camera_entity].attributes.entity_picture;
+        img.style.cssText = "width:100%;height:100%;object-fit:cover;display:block;";
+        slot.appendChild(img);
+      }
+    }
+
+    _syncClock() {
+      const en = getLang(this._hass) === "en";
+      const now = new Date();
+      const tEl = this.shadowRoot.getElementById("k-time");
+      const dEl = this.shadowRoot.getElementById("k-date");
+      if (tEl) tEl.textContent = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      if (dEl) {
+        dEl.textContent = en
+          ? now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })
+          : `${DAYS_TR[now.getDay()]}, ${now.getDate()} ${MONTHS_TR[now.getMonth()]}`;
+      }
+    }
+
+    _buildShell() {
+      this._built = true;
+      const en = getLang(this._hass) === "en";
+      const c = this._config || {};
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host { display: block; width: 100%; height: 100dvh; box-sizing: border-box; background: #0B0C0E; }
+          * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+          .deck {
+            width: 100%; height: 100dvh; padding: 8px; display: grid;
+            grid-template-columns: 1.02fr 1.62fr 1.02fr; gap: 8px; overflow: hidden;
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+            color: #ECEDEE; background: #0B0C0E;
+          }
+          @media (max-width: 620px) and (orientation: portrait) {
+            :host, .deck { height: auto; min-height: 100dvh; overflow: auto; }
+            .deck { grid-template-columns: 1fr; }
+          }
+          .col { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
+          .box {
+            background: #131417; border: 1px solid rgba(255,255,255,.09); border-radius: 18px;
+            padding: 10px 12px; min-width: 0; overflow: hidden;
+          }
+          /* Clock & Weather */
+          .clk-box { flex: 1.1; display: flex; flex-direction: column; justify-content: center; background: linear-gradient(155deg, rgba(222,84,30,.12) 0%, #131417 65%); }
+          .clk-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+          .time { font-size: clamp(28px, 5.2vw, 46px); font-weight: 800; line-height: .98; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; }
+          .date { font-size: 11.5px; color: #9AA0A6; font-weight: 600; margin-top: 3px; }
+          .w-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; font-size: 12px; font-weight: 700; }
+          .w-l { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+          .w-l svg { width: 18px; height: 18px; flex: none; }
+          .env-pill { font-size: 10.5px; color: #D8DCE2; background: #1B1D22; border: 1px solid rgba(255,255,255,.08); padding: 2px 7px; border-radius: 99px; white-space: nowrap; }
+
+          /* Kombi compact */
+          .kmb-box { flex: 1; display: flex; flex-direction: column; justify-content: space-between; transition: border-color .2s, background .2s; }
+          .kmb-hd { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+          .kmb-t { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+          .kmb-val { display: flex; align-items: baseline; gap: 7px; margin: 2px 0; cursor: pointer; }
+          .kmb-tgt { font-size: clamp(20px, 3vw, 26px); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+          .kmb-cur { font-size: 11px; color: #9AA0A6; }
+          .kmb-ctrl { display: grid; grid-template-columns: 36px 1fr 36px; gap: 5px; }
+          .kbtn {
+            height: 30px; border-radius: 10px; border: 1px solid rgba(255,255,255,.10);
+            background: #1B1D22; color: #ECEDEE; font-size: 14px; font-weight: 700; cursor: pointer;
+            display: grid; place-items: center;
+          }
+          .kbtn:active { transform: scale(.95); }
+          .kbtn.st { font-size: 11px; }
+
+          /* Telemetry strip */
+          .tel-box { flex: .72; display: grid; grid-template-columns: 1.2fr 1fr; gap: 6px; padding: 7px 9px; align-items: center; }
+          .tel-item { display: flex; flex-direction: column; justify-content: center; background: #18191E; border: 1px solid rgba(255,255,255,.07); border-radius: 12px; padding: 5px 8px; height: 100%; cursor: pointer; min-width: 0; }
+          .tel-k { font-size: 9.5px; color: #9AA0A6; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; }
+          .tel-v { font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; margin-top: 1px; }
+
+          /* Center Lights Grid (4x2) */
+          .lgrid { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, 1fr); gap: 7px; min-height: 0; }
+          .ltile {
+            border-radius: 16px; border: 1px solid rgba(255,255,255,.09); background: #141519;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+            padding: 6px 4px; cursor: pointer; text-align: center; transition: transform .1s, border-color .2s, background .2s;
+            min-width: 0; min-height: 0; user-select: none;
+          }
+          .ltile:active { transform: scale(.95); }
+          .ltile .lic { width: 26px; height: 26px; display: grid; place-items: center; }
+          .ltile .lic svg { width: 26px; height: 26px; display: block; }
+          .ltile .lnm { font-size: 11px; font-weight: 700; color: #ECEDEE; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+          .ltile .lst { font-size: 10px; color: #8B919A; font-weight: 600; }
+
+          /* Scene bar */
+          .sc-bar {
+            flex: none; display: flex; align-items: center; gap: 5px; padding: 6px 8px;
+            overflow-x: auto; scrollbar-width: none;
+          }
+          .sc-bar::-webkit-scrollbar { display: none; }
+          .schip {
+            flex: none; height: 30px; padding: 0 10px; border-radius: 99px;
+            border: 1px solid rgba(255,255,255,.10); background: #1B1D22; color: #D8DCE2;
+            font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+          }
+          .schip.on { color: #FFFFFF; }
+          .sdot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+          .all-off {
+            flex: none; margin-left: auto; height: 30px; padding: 0 10px; border-radius: 99px;
+            border: 1px solid rgba(239,68,68,.42); background: rgba(239,68,68,.16); color: #FCA5A5;
+            font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+          }
+
+          /* Right: Cover + Camera */
+          .cov-box { flex: none; display: flex; flex-direction: column; gap: 7px; }
+          .cov-hd { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+          .cov-nm { font-size: 12px; font-weight: 800; }
+          .cov-st { font-size: 10.5px; color: #9AA0A6; font-weight: 600; }
+          .cov-btns { display: grid; grid-template-columns: 1fr 38px 1fr; gap: 5px; }
+
+          .cam-box {
+            flex: 1; padding: 0; position: relative; min-height: 100px; cursor: pointer;
+            background: #0B0C0E; border: 1px solid rgba(255,255,255,.10); border-radius: 18px; overflow: hidden;
+          }
+          .cam-slot { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+          .cam-hd {
+            position: absolute; top: 0; left: 0; right: 0; z-index: 3; pointer-events: none;
+            display: flex; align-items: center; justify-content: space-between; padding: 6px 10px;
+            background: linear-gradient(155deg, rgba(222,84,30,.22) 0%, rgba(15,16,20,.72) 65%);
+            backdrop-filter: blur(10px); font-size: 11px; font-weight: 700;
+          }
+          .ldot { width: 6px; height: 6px; border-radius: 50%; background: #EF4444; box-shadow: 0 0 6px #EF4444; display: inline-block; margin-right: 5px; }
+          .k-tools { position: absolute; right: 6px; bottom: 6px; z-index: 4; display: flex; gap: 4px; }
+          .k-mini {
+            width: 26px; height: 26px; border-radius: 8px; border: 1px solid rgba(255,255,255,.16);
+            background: rgba(15,16,20,.78); backdrop-filter: blur(8px); color: #D8DCE2;
+            display: grid; place-items: center; cursor: pointer;
+          }
+        </style>
+        <div class="deck">
+          <div class="col">
+            <div class="box clk-box" id="k-clk-box">
+              <div class="clk-top">
+                <div class="time" id="k-time">--:--</div>
+                <span class="env-pill" id="k-env">--°</span>
+              </div>
+              <div class="date" id="k-date">--</div>
+              <div class="w-row">
+                <span class="w-l" id="k-weather"></span>
+              </div>
+            </div>
+
+            <div class="box kmb-box" id="k-kmb-box">
+              <div class="kmb-hd">
+                <span class="kmb-t" id="k-kmb-lbl">${en ? "BOILER" : "KOMBİ"}</span>
+                <span class="kmb-cur" id="k-kmb-sub">--</span>
+              </div>
+              <div class="kmb-val" id="k-kmb-open">
+                <span class="kmb-tgt" id="k-kmb-tgt">--°</span>
+                <span class="kmb-cur" id="k-kmb-cur">--</span>
+              </div>
+              <div class="kmb-ctrl">
+                <button type="button" class="kbtn" id="k-kmb-dec">−</button>
+                <button type="button" class="kbtn st" id="k-kmb-pwr">--</button>
+                <button type="button" class="kbtn" id="k-kmb-inc">+</button>
+              </div>
+            </div>
+
+            <div class="box tel-box">
+              <div class="tel-item" id="k-en-item">
+                <span class="tel-k">${en ? "ENERGY" : "ENERJİ"}</span>
+                <span class="tel-v" id="k-en-val" style="color:#FBBF24">-- W</span>
+              </div>
+              <div class="tel-item" id="k-door-item">
+                <span class="tel-k">${en ? "DOOR" : "DIŞ KAPI"}</span>
+                <span class="tel-v" id="k-door-val">--</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="col">
+            <div class="lgrid" id="k-lights"></div>
+            <div class="box sc-bar" id="k-scenes"></div>
+          </div>
+
+          <div class="col">
+            <div class="box cov-box">
+              <div class="cov-hd" id="k-cov-open" style="cursor:pointer">
+                <span class="cov-nm">${en ? "Blinds" : "Stor Perde"}</span>
+                <span class="cov-st" id="k-cov-st">--</span>
+              </div>
+              <div class="cov-btns">
+                <button type="button" class="kbtn" id="k-cov-up" style="font-size:11.5px">▲ ${en ? "Open" : "Aç"}</button>
+                <button type="button" class="kbtn" id="k-cov-stop" style="font-size:12px">■</button>
+                <button type="button" class="kbtn" id="k-cov-dn" style="font-size:11.5px">▼ ${en ? "Close" : "Kapat"}</button>
+              </div>
+            </div>
+
+            <div class="cam-box" id="k-cam-box">
+              <div class="cam-slot" id="k-cam-slot"></div>
+              <div class="cam-hd">
+                <span><span class="ldot"></span>${c.camera_title || "Cave Camera"}</span>
+                <ha-icon icon="mdi:arrow-expand" style="--mdc-icon-size:14px;color:#9AA0A6"></ha-icon>
+              </div>
+              <div class="k-tools">
+                <button type="button" class="k-mini" id="k-hdr-tgl" title="${en ? "Show/Hide HA Header" : "Üst Barı Göster/Gizle"}"><ha-icon icon="mdi:dock-top" style="--mdc-icon-size:15px"></ha-icon></button>
+                <button type="button" class="k-mini" id="k-home-btn" title="${en ? "Main Dashboard" : "Ana Ekran"}"><ha-icon icon="mdi:home-outline" style="--mdc-icon-size:15px"></ha-icon></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      this.shadowRoot.getElementById("k-kmb-open").onclick = () => this._openMoreInfo(c.climate_entity);
+      this.shadowRoot.getElementById("k-en-item").onclick = () => this._openMoreInfo(c.power_entity);
+      this.shadowRoot.getElementById("k-door-item").onclick = () => this._openMoreInfo(c.door_entity);
+      this.shadowRoot.getElementById("k-cov-open").onclick = () => this._openMoreInfo(c.cover_entity);
+      this.shadowRoot.getElementById("k-cam-box").onclick = () => this._openCameraLightbox();
+      this.shadowRoot.getElementById("k-hdr-tgl").onclick = (e) => {
+        e.stopPropagation();
+        this._chromeUnlocked = !this._chromeUnlocked;
+        this._applyChrome();
+      };
+      this.shadowRoot.getElementById("k-home-btn").onclick = (e) => {
+        e.stopPropagation();
+        const dest = c.home_path || "/dashboard-evim/0";
+        window.history.pushState(null, "", dest);
+        window.dispatchEvent(new Event("location-changed"));
+      };
+
+      const stepClimate = (delta) => {
+        const st = this._hass?.states?.[c.climate_entity];
+        if (!st) return;
+        const a = st.attributes || {};
+        const cur = Number(a.temperature ?? 22);
+        const min = Number(a.min_temp ?? 15);
+        const max = Number(a.max_temp ?? 28);
+        const step = Number(a.target_temp_step ?? 0.5);
+        this._hass.callService("climate", "set_temperature", {
+          entity_id: c.climate_entity,
+          temperature: Math.max(min, Math.min(max, +(cur + delta * step).toFixed(1))),
+        });
+      };
+      this.shadowRoot.getElementById("k-kmb-dec").onclick = () => stepClimate(-1);
+      this.shadowRoot.getElementById("k-kmb-inc").onclick = () => stepClimate(1);
+      this.shadowRoot.getElementById("k-kmb-pwr").onclick = () => {
+        const st = this._hass?.states?.[c.climate_entity];
+        if (!st) return;
+        const isOn = st.state !== "off" && st.state !== "unavailable";
+        this._hass.callService("climate", "set_hvac_mode", { entity_id: c.climate_entity, hvac_mode: isOn ? "off" : "heat" });
+      };
+
+      const callCov = (dir) => {
+        const st = this._hass?.states?.[c.cover_entity];
+        if (!st) return;
+        const inv = Boolean(c.cover_invert);
+        const hasPos = st.attributes?.current_position != null;
+        if (dir === "stop") {
+          this._hass.callService("cover", "stop_cover", { entity_id: c.cover_entity });
+          if (hasPos) {
+            setTimeout(() => {
+              const ns = this._hass?.states?.[c.cover_entity];
+              if (ns && (ns.state === "opening" || ns.state === "closing") && ns.attributes?.current_position != null) {
+                this._hass.callService("cover", "set_cover_position", { entity_id: c.cover_entity, position: Number(ns.attributes.current_position) });
+              }
+            }, 450);
+          }
+        } else if (dir === "open") {
+          if (hasPos) this._hass.callService("cover", "set_cover_position", { entity_id: c.cover_entity, position: inv ? 0 : 100 });
+          else this._hass.callService("cover", inv ? "close_cover" : "open_cover", { entity_id: c.cover_entity });
+        } else {
+          if (hasPos) this._hass.callService("cover", "set_cover_position", { entity_id: c.cover_entity, position: inv ? 100 : 0 });
+          else this._hass.callService("cover", inv ? "open_cover" : "close_cover", { entity_id: c.cover_entity });
+        }
+      };
+      this.shadowRoot.getElementById("k-cov-up").onclick = () => callCov("open");
+      this.shadowRoot.getElementById("k-cov-stop").onclick = () => callCov("stop");
+      this.shadowRoot.getElementById("k-cov-dn").onclick = () => callCov("close");
+
+      this._syncClock();
+    }
+
+    _sync() {
+      if (!this._hass) return;
+      const c = this._config || {};
+      const en = getLang(this._hass) === "en";
+      this._syncClock();
+
+      // Weather & Room Env
+      const wSt = c.weather_entity ? this._hass.states[c.weather_entity] : null;
+      const wEl = this.shadowRoot.getElementById("k-weather");
+      if (wEl && wSt) {
+        const wIc = resolveSvg(`faewox:weather-${wSt.state}`) || `<ha-icon icon="${WEATHER_ICON_MAP[wSt.state] || "mdi:weather-partly-cloudy"}" style="--mdc-icon-size:17px;color:#FBBF24"></ha-icon>`;
+        const temp = wSt.attributes?.temperature != null ? `${String(wSt.attributes.temperature).replace(".", ",")}°` : "";
+        const txt = en ? wSt.state : WEATHER_TR[wSt.state] || wSt.state;
+        wEl.innerHTML = `${wIc}<span>${temp}</span><span style="color:#9AA0A6;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${txt}</span>`;
+      }
+      const tSt = c.temp_entity ? this._hass.states[c.temp_entity] : null;
+      const hSt = c.humidity_entity ? this._hass.states[c.humidity_entity] : null;
+      const envEl = this.shadowRoot.getElementById("k-env");
+      if (envEl) {
+        const t = tSt && !Number.isNaN(Number(tSt.state)) ? `${Number(tSt.state).toFixed(1).replace(".", ",")}°` : "";
+        const h = hSt && !Number.isNaN(Number(hSt.state)) ? `${Math.round(Number(hSt.state))}%` : "";
+        envEl.textContent = [t, h].filter(Boolean).join(" · ") || "—";
+      }
+
+      // Kombi
+      const kSt = c.climate_entity ? this._hass.states[c.climate_entity] : null;
+      const kBox = this.shadowRoot.getElementById("k-kmb-box");
+      if (kSt && kBox) {
+        const a = kSt.attributes || {};
+        const isOn = kSt.state !== "off" && kSt.state !== "unavailable";
+        const col = isOn ? "#F97316" : "#7DD3FC";
+        kBox.style.borderColor = isOn ? "rgba(249,115,22,.48)" : "rgba(125,211,252,.24)";
+        kBox.style.background = isOn ? "linear-gradient(155deg, rgba(249,115,22,.16) 0%, #131417 65%)" : "linear-gradient(155deg, rgba(56,189,248,.10) 0%, #131417 65%)";
+        this.shadowRoot.getElementById("k-kmb-lbl").style.color = col;
+        this.shadowRoot.getElementById("k-kmb-tgt").textContent = a.temperature != null ? `${Number(a.temperature).toFixed(1).replace(".", ",")}°` : "--°";
+        this.shadowRoot.getElementById("k-kmb-cur").textContent = a.current_temperature != null ? `${en ? "Room" : "Oda"} ${Number(a.current_temperature).toFixed(1).replace(".", ",")}°C` : "";
+        const heating = a.hvac_action === "heating";
+        this.shadowRoot.getElementById("k-kmb-sub").textContent = !isOn ? (en ? "Off" : "Kapalı") : heating ? (en ? "Heating" : "Isıtılıyor") : en ? "Standby" : "Bekleme";
+        const pBtn = this.shadowRoot.getElementById("k-kmb-pwr");
+        pBtn.textContent = isOn ? (en ? "Active" : "Aktif") : en ? "Off" : "Kapalı";
+        pBtn.style.color = col;
+        pBtn.style.borderColor = `${col}66`;
+        pBtn.style.background = `${col}1e`;
+      }
+
+      // Energy & Door
+      const pSt = c.power_entity ? this._hass.states[c.power_entity] : null;
+      const cSt = c.cost_entity ? this._hass.states[c.cost_entity] : null;
+      const enVal = this.shadowRoot.getElementById("k-en-val");
+      if (enVal) {
+        const w = pSt && !Number.isNaN(Number(pSt.state)) ? `${Math.round(Number(pSt.state))} W` : "—";
+        const tl = cSt && !Number.isNaN(Number(cSt.state)) ? ` · ${Number(cSt.state).toFixed(2).replace(".", ",")} ₺` : "";
+        enVal.textContent = `${w}${tl}`;
+      }
+      const dSt = c.door_entity ? this._hass.states[c.door_entity] : null;
+      const dEl = this.shadowRoot.getElementById("k-door-val");
+      if (dEl && dSt) {
+        const open = dSt.state === "on";
+        dEl.textContent = open ? (en ? "Open" : "Açık") : en ? "Closed" : "Kapalı";
+        dEl.style.color = open ? "#EF4444" : "#10B981";
+      }
+
+      // Cover
+      const cvSt = c.cover_entity ? this._hass.states[c.cover_entity] : null;
+      const cvEl = this.shadowRoot.getElementById("k-cov-st");
+      if (cvEl && cvSt) {
+        const inv = Boolean(c.cover_invert);
+        const raw = cvSt.attributes?.current_position != null ? Number(cvSt.attributes.current_position) : cvSt.state === "open" ? 100 : 0;
+        const pct = inv ? Math.max(0, Math.min(100, 100 - raw)) : Math.max(0, Math.min(100, raw));
+        cvEl.textContent = pct <= 2 ? (en ? "Closed" : "Kapalı") : pct >= 98 ? (en ? "Open" : "Tam Açık") : en ? `${pct}% Open` : `%${pct} Açık`;
+      }
+
+      // Lights 4x2 grid
+      const lGrid = this.shadowRoot.getElementById("k-lights");
+      const lights = Array.isArray(c.lights) && c.lights.length ? c.lights : [];
+      if (lGrid) {
+        lGrid.innerHTML = lights
+          .slice(0, 8)
+          .map((it, idx) => {
+            const eid = typeof it === "string" ? it : it.entity;
+            const st = this._hass.states[eid];
+            const isOn = st && st.state === "on";
+            const rgb = st?.attributes?.rgb_color;
+            const col = isOn ? (rgb ? rgbToHex(rgb[0], rgb[1], rgb[2]) : it.color || "#F59E0B") : "#64748B";
+            const bri = isOn && st.attributes?.brightness != null ? (en ? `${Math.round((st.attributes.brightness / 255) * 100)}%` : `%${Math.round((st.attributes.brightness / 255) * 100)}`) : isOn ? (en ? "On" : "Açık") : en ? "Off" : "Kapalı";
+            const nm = (typeof it === "object" && it.name) || st?.attributes?.friendly_name || eid;
+            const ic = (typeof it === "object" && it.icon) || "faewox:lightbulb";
+            const svg = resolveSvg(ic);
+            return `<div class="ltile" data-lidx="${idx}" style="${isOn ? `border-color:${col}77;background:linear-gradient(155deg,${col}26 0%,#141519 72%)` : ""}">
+              <div class="lic">${svg || `<ha-icon icon="${ic}" style="--mdc-icon-size:24px;color:${col}"></ha-icon>`}</div>
+              <div class="lnm">${nm}</div>
+              <div class="lst" style="color:${isOn ? "#E2E8F0" : "#7C818A"}">${bri}</div>
+            </div>`;
+          })
+          .join("");
+
+        lGrid.querySelectorAll("[data-lidx]").forEach((tile) => {
+          const it = lights[Number(tile.dataset.lidx)];
+          const eid = typeof it === "string" ? it : it.entity;
+          let holdT = null;
+          let held = false;
+          tile.onpointerdown = () => {
+            held = false;
+            holdT = setTimeout(() => {
+              held = true;
+              if (typeof it === "object" && it.navigation_path) {
+                window.history.pushState(null, "", it.navigation_path);
+                window.dispatchEvent(new Event("location-changed"));
+              } else if (window.__FAEWOX_OPEN_LIGHT_POPUP && eid.startsWith("light.")) {
+                window.__FAEWOX_OPEN_LIGHT_POPUP(this._hass, { entity: eid, name: it.name || "", icon: it.icon || "" });
+              } else {
+                this._openMoreInfo(eid);
+              }
+            }, 420);
+          };
+          tile.onpointerup = () => {
+            clearTimeout(holdT);
+            if (!held && eid) {
+              const dom = eid.split(".")[0];
+              this._hass.callService(dom, "toggle", { entity_id: eid });
+            }
+          };
+          tile.onpointercancel = () => clearTimeout(holdT);
+          tile.onpointerleave = () => clearTimeout(holdT);
+        });
+      }
+
+      // Scene chips + All Off
+      const scBar = this.shadowRoot.getElementById("k-scenes");
+      const scSt = c.scene_entity ? this._hass.states[c.scene_entity] : null;
+      if (scBar) {
+        const opts = Array.isArray(scSt?.attributes?.options) ? scSt.attributes.options : [];
+        const cur = scSt?.state || "";
+        const cache = loadSceneColorCache();
+        const anyOn = lights.some((it) => {
+          const eid = typeof it === "string" ? it : it.entity;
+          return this._hass.states[eid]?.state === "on";
+        });
+        scBar.innerHTML =
+          opts
+            .map((o) => {
+              const oc = cache[`${c.scene_entity}::${o}`] || sceneMoodColor(o);
+              const act = o === cur;
+              return `<button type="button" class="schip ${act ? "on" : ""}" data-sc="${o.replace(/"/g, "&quot;")}" style="${act ? `border-color:${oc}88;background:${oc}30` : ""}">
+                <span class="sdot" style="background:${oc}"></span>${o}
+              </button>`;
+            })
+            .join("") +
+          (anyOn
+            ? `<button type="button" class="all-off" id="k-all-off"><ha-icon icon="mdi:lightbulb-group-off" style="--mdc-icon-size:14px"></ha-icon>${en ? "All Off" : "Kapat"}</button>`
+            : "");
+
+        scBar.querySelectorAll("[data-sc]").forEach((b) => {
+          b.onclick = () => {
+            if (!c.scene_entity) return;
+            const dom = c.scene_entity.split(".")[0];
+            this._hass.callService(dom, "select_option", { entity_id: c.scene_entity, option: b.dataset.sc });
+          };
+        });
+        const offBtn = scBar.querySelector("#k-all-off");
+        if (offBtn) {
+          offBtn.onclick = () => {
+            const onIds = lights
+              .map((it) => (typeof it === "string" ? it : it.entity))
+              .filter((eid) => eid && this._hass.states[eid]?.state === "on");
+            if (onIds.length) this._hass.callService("homeassistant", "turn_off", { entity_id: onIds });
+          };
+        }
+      }
+
+      this._mountCam(false);
+    }
+  }
+
+  const FaewoxKioskCardEditor = makeSimpleEditor(
+    [
+      { key: "hide_header", label: "HA Üst Başlığı ('Evim') Gizle", label_en: "Hide HA Top Header", kind: "bool", def: true },
+      { key: "hide_sidebar", label: "HA Sol Menüyü Gizle", label_en: "Hide HA Sidebar", kind: "bool", def: true },
+      { key: "weather_entity", label: "Hava Durumu Varlığı", label_en: "Weather Entity", domain: ["weather"] },
+      { key: "temp_entity", label: "Oda Sıcaklık Sensörü", label_en: "Room Temperature Sensor", domain: ["sensor"] },
+      { key: "humidity_entity", label: "Oda Nem Sensörü", label_en: "Room Humidity Sensor", domain: ["sensor"] },
+      { key: "climate_entity", label: "Kombi / Termostat Varlığı", label_en: "Boiler / Climate Entity", domain: ["climate"] },
+      { key: "power_entity", label: "Anlık Güç Sensörü (W)", label_en: "Live Power Sensor (W)", domain: ["sensor"] },
+      { key: "cost_entity", label: "Günlük Maliyet Sensörü (₺)", label_en: "Daily Cost Sensor", domain: ["sensor"] },
+      { key: "door_entity", label: "Dış Kapı Sensörü", label_en: "Door Contact Sensor", domain: ["binary_sensor"] },
+      { key: "cover_entity", label: "Stor Perde Varlığı", label_en: "Cover / Blinds Entity", domain: ["cover"] },
+      { key: "cover_invert", label: "Perde Yönünü Ters Çevir (Reverse)", label_en: "Invert Cover Position", kind: "bool", def: true },
+      { key: "scene_entity", label: "Sahne Seçici Varlığı", label_en: "Scene Select Entity", domain: ["input_select", "select"] },
+      { key: "camera_title", label: "Kamera Başlığı", label_en: "Camera Title", def: "Cave Camera" },
+      { key: "camera_url", label: "Kamera RTSP / WebRTC URL", label_en: "Camera RTSP / WebRTC URL" },
+      { key: "camera_entity", label: "Veya Kamera Varlığı", label_en: "Or Camera Entity", domain: ["camera"] },
+      { key: "home_path", label: "Ana Ekran Yolu", label_en: "Main Dashboard Path", def: "/dashboard-evim/0" },
+    ],
+    { hide_header: true, hide_sidebar: true, cover_invert: true, camera_title: "Cave Camera", home_path: "/dashboard-evim/0" }
+  );
+
   // Register all cards & editors
+  if (!customElements.get("faewox-kiosk-card")) customElements.define("faewox-kiosk-card", FaewoxKioskCard);
+  if (!customElements.get("faewox-kiosk-card-editor")) customElements.define("faewox-kiosk-card-editor", FaewoxKioskCardEditor);
   if (!customElements.get("faewox-media-card")) customElements.define("faewox-media-card", FaewoxMediaCard);
   if (!customElements.get("faewox-media-card-editor")) customElements.define("faewox-media-card-editor", FaewoxMediaCardEditor);
   if (!customElements.get("faewox-camera-card")) customElements.define("faewox-camera-card", FaewoxCameraCard);
@@ -4383,6 +5052,7 @@
     { type: "faewox-mobile-nav-card", name: "Faewox Mobil Alt Menü (Footer)", description: "Mobil uygulama görünümlü cam efektli alt gezinme çubuğu", preview: true },
     { type: "faewox-camera-card", name: "Faewox Akıllı Kamera Kartı", description: "Obsidian WebRTC kamera: Üst Çubuk/Video Üstü, Lightbox, Gizlilik, Snapshot ve Hızlı Işık", preview: true },
     { type: "faewox-media-card", name: "Faewox Akıllı TV & Medya Kartı", description: "Obsidian TV, Ses Sistemi & Medya oynatıcı kartı (kapak görseli, ses, kaynak seçici)", preview: true },
+    { type: "faewox-kiosk-card", name: "Faewox Yatay Telefon Kiosk Ekranı", description: "Üst barı gizleyen, kaydırmasız tek ekran yatay telefon/masaüstü kiosk paneli", preview: true },
   ].forEach((meta) => {
     if (!window.customCards.some((c) => c.type === meta.type)) window.customCards.push(meta);
   });
