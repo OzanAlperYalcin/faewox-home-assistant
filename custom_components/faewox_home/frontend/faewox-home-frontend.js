@@ -3472,7 +3472,415 @@
     }
   }
 
+  // =========================================================================
+  // 8. Obsidian Smart Camera Player (`custom:faewox-camera-card`)
+  //    Zero-latency WebRTC under the hood + Privacy Shield + Snapshot + Light + Alert Border
+  // =========================================================================
+  class FaewoxCameraCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._hass = null;
+      this._muted = true;
+      this._manualPrivacy = null; // null = follow auto, true/false = manual override
+      this._streamKey = "";
+      this._built = false;
+      this._clockT = null;
+    }
+
+    static getConfigElement() {
+      return document.createElement("faewox-camera-card-editor");
+    }
+
+    static getStubConfig() {
+      return {
+        title: "Cave Camera",
+        url: "",
+        entity: "",
+        aspect_ratio: "16/9",
+        muted: true,
+        accent_color: "#DE541E",
+        icon: "mdi:cctv",
+        light_entity: "",
+        privacy_entity: "",
+        auto_privacy: false,
+        alert_entity: "",
+      };
+    }
+
+    setConfig(c) {
+      this._config = Object.assign(FaewoxCameraCard.getStubConfig(), c || {});
+      this._muted = this._config.muted !== false;
+      this._built = false;
+      this._streamKey = "";
+      this._buildShell();
+      this._syncDynamic();
+    }
+
+    set hass(h) {
+      this._hass = h;
+      if (!this._built) this._buildShell();
+      this._syncDynamic();
+    }
+
+    connectedCallback() {
+      this._clockT = setInterval(() => {
+        const el = this.shadowRoot.getElementById("cam-clk");
+        if (el) {
+          el.textContent = new Date().toLocaleTimeString(getLang(this._hass) === "en" ? "en-GB" : "tr-TR", {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+          });
+        }
+      }, 1000);
+    }
+
+    disconnectedCallback() {
+      clearInterval(this._clockT);
+    }
+
+    getCardSize() {
+      return 4;
+    }
+
+    getGridOptions() {
+      return { columns: 12, min_columns: 6 };
+    }
+
+    _isPrivacyOn() {
+      const c = this._config || {};
+      const alertOn = c.alert_entity && this._hass?.states[c.alert_entity]?.state === "on";
+      if (alertOn) return false; // Always reveal live video during security alert!
+      if (this._manualPrivacy !== null) return this._manualPrivacy;
+      if (c.auto_privacy && c.privacy_entity && this._hass?.states[c.privacy_entity]) {
+        const s = this._hass.states[c.privacy_entity].state;
+        return s === "home" || s === "on";
+      }
+      return false;
+    }
+
+    _findVideoEl() {
+      const slot = this.shadowRoot.getElementById("player-slot");
+      if (!slot) return null;
+      const wc = slot.firstElementChild;
+      if (!wc) return null;
+      const direct = wc.querySelector?.("video");
+      if (direct) return direct;
+      if (wc.shadowRoot) {
+        const v = wc.shadowRoot.querySelector("video");
+        if (v) return v;
+        const inner = wc.shadowRoot.querySelector("video-stream, ha-camera-stream");
+        if (inner?.shadowRoot) return inner.shadowRoot.querySelector("video");
+        if (inner) return inner.querySelector("video");
+      }
+      return null;
+    }
+
+    _mountPlayer(force = false) {
+      const slot = this.shadowRoot.getElementById("player-slot");
+      if (!slot) return;
+      const c = this._config || {};
+      const priv = this._isPrivacyOn();
+      const targetKey = priv ? "PRIVACY" : `${c.url || ""}|${c.entity || ""}`;
+      if (!force && targetKey === this._streamKey) return;
+      this._streamKey = targetKey;
+      slot.innerHTML = "";
+      if (priv) return;
+
+      if (customElements.get("webrtc-camera") && (c.url || c.entity)) {
+        const el = document.createElement("webrtc-camera");
+        const wcCfg = { ui: false, muted: this._muted, style: "video{width:100%;height:100%;object-fit:cover;display:block;}" };
+        if (c.url) wcCfg.url = c.url;
+        if (c.entity) wcCfg.entity = c.entity;
+        if (typeof el.setConfig === "function") el.setConfig(wcCfg);
+        if (this._hass) el.hass = this._hass;
+        el.style.cssText = "display:block;width:100%;height:100%;";
+        slot.appendChild(el);
+      } else if (c.entity && this._hass?.states[c.entity]?.attributes?.entity_picture) {
+        const img = document.createElement("img");
+        img.src = this._hass.states[c.entity].attributes.entity_picture;
+        img.style.cssText = "width:100%;height:100%;object-fit:cover;display:block;";
+        slot.appendChild(img);
+      } else {
+        slot.innerHTML = `<div style="height:100%;display:grid;place-items:center;color:#7C818A;font-size:12.5px">${
+          getLang(this._hass) === "en" ? "Configure RTSP URL or Camera Entity" : "RTSP adresi veya Kamera varlığı seçin"
+        }</div>`;
+      }
+    }
+
+    _takeSnapshot() {
+      const v = this._findVideoEl();
+      if (!v || !v.videoWidth) return;
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = v.videoWidth;
+        canvas.height = v.videoHeight;
+        canvas.getContext("2d").drawImage(v, 0, 0, canvas.width, canvas.height);
+        const a = document.createElement("a");
+        const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        a.download = `${(this._config.title || "camera").toLowerCase().replace(/\s+/g, "-")}-${ts}.png`;
+        a.href = canvas.toDataURL("image/png");
+        a.click();
+      } catch (_) {}
+    }
+
+    _toggleFullscreen() {
+      const stage = this.shadowRoot.getElementById("stage");
+      if (!stage) return;
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.();
+      } else if (stage.requestFullscreen) {
+        stage.requestFullscreen();
+      }
+    }
+
+    _buildShell() {
+      this._built = true;
+      const c = this._config || {};
+      const en = getLang(this._hass) === "en";
+      const col = c.accent_color || "#DE541E";
+      const ratio = c.aspect_ratio || "16/9";
+      const svgIc = resolveSvg(c.icon || "");
+
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host { display: block; }
+          @keyframes fwx-live-dot { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.82); } }
+          @keyframes fwx-alert-ring { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,.55); } 50% { box-shadow: 0 0 0 6px rgba(239,68,68,.0); } }
+          .card {
+            position: relative; overflow: hidden; border-radius: 22px; background: #0E0F12;
+            border: 1px solid rgba(255,255,255,.10); transition: border-color .2s, box-shadow .2s;
+            font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+            color: #ECEDEE;
+          }
+          .card.alert { border-color: rgba(239,68,68,.85); animation: fwx-alert-ring 1.5s infinite; }
+          .stage { position: relative; width: 100%; aspect-ratio: ${ratio}; background: #0B0C0E; overflow: hidden; }
+          .slot { position: absolute; inset: 0; width: 100%; height: 100%; }
+          .top-bar {
+            position: absolute; top: 10px; left: 10px; right: 10px; z-index: 4;
+            display: flex; align-items: center; justify-content: space-between; gap: 8px; pointer-events: none;
+          }
+          .pill {
+            pointer-events: auto; display: inline-flex; align-items: center; gap: 6px;
+            padding: 5px 10px; border-radius: 99px; font-size: 11.5px; font-weight: 700;
+            background: rgba(15,16,20,.72); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255,255,255,.12); color: #ECEDEE;
+          }
+          .pill svg { width: 15px; height: 15px; display: block; }
+          .ldot { width: 7px; height: 7px; border-radius: 50%; background: #EF4444; box-shadow: 0 0 8px #EF4444; animation: fwx-live-dot 1.6s infinite; }
+          .ldot.off { background: #64748B; box-shadow: none; animation: none; }
+          .clk { font-variant-numeric: tabular-nums; font-size: 11px; color: #D8DCE2; font-weight: 600; }
+          .privacy-ov {
+            position: absolute; inset: 0; z-index: 3; display: none; flex-direction: column;
+            align-items: center; justify-content: center; gap: 8px; cursor: pointer;
+            background: radial-gradient(circle at 50% 35%, ${col}24 0%, #101115 72%);
+            backdrop-filter: blur(16px); text-align: center; padding: 16px;
+          }
+          .privacy-ov.show { display: flex; }
+          .p-ic {
+            width: 50px; height: 50px; border-radius: 16px; background: ${col}24; border: 1px solid ${col}55;
+            display: grid; place-items: center; color: ${col};
+          }
+          .p-ttl { font-size: 14px; font-weight: 700; }
+          .p-sub { font-size: 11.5px; color: #9AA0A6; }
+          .ctrl-bar {
+            position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 4;
+            display: flex; align-items: center; justify-content: space-between; gap: 6px;
+            opacity: .92; transition: opacity .15s;
+          }
+          .ctrl-grp {
+            display: inline-flex; align-items: center; gap: 5px; padding: 4px; border-radius: 14px;
+            background: rgba(15,16,20,.74); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255,255,255,.11);
+          }
+          .cbtn {
+            width: 30px; height: 30px; border-radius: 10px; border: 1px solid transparent;
+            background: transparent; color: #D8DCE2; display: grid; place-items: center; cursor: pointer;
+            transition: background .12s, color .12s, border-color .12s;
+          }
+          .cbtn:hover { background: rgba(255,255,255,.12); color: #fff; }
+          .cbtn.on { background: ${col}33; border-color: ${col}77; color: ${col}; }
+          .cbtn.lit { background: rgba(245,158,11,.26); border-color: rgba(245,158,11,.65); color: #FBBF24; }
+        </style>
+        <div class="card" id="card">
+          <div class="stage" id="stage">
+            <div class="slot" id="player-slot"></div>
+            <div class="privacy-ov" id="priv-ov">
+              <div class="p-ic"><ha-icon icon="mdi:shield-lock-outline" style="--mdc-icon-size:26px"></ha-icon></div>
+              <div class="p-ttl">${en ? "Privacy Mode Active" : "Gizlilik Modu Aktif"}</div>
+              <div class="p-sub">${en ? "Tap to reveal live stream" : "Canlı yayını açmak için tıkla"}</div>
+            </div>
+            <div class="top-bar">
+              <span class="pill">
+                <span class="ldot" id="ldot"></span>
+                ${svgIc || `<ha-icon icon="${c.icon || "mdi:cctv"}" style="--mdc-icon-size:15px;color:${col}"></ha-icon>`}
+                <span>${c.title || "Camera"}</span>
+              </span>
+              <span class="pill clk" id="cam-clk">${new Date().toLocaleTimeString(en ? "en-GB" : "tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
+            </div>
+            <div class="ctrl-bar">
+              <div class="ctrl-grp">
+                <button type="button" class="cbtn" id="btn-mute" title="${en ? "Mute / Unmute" : "Ses Aç / Kapat"}"><ha-icon id="ic-mute" icon="mdi:volume-off" style="--mdc-icon-size:17px"></ha-icon></button>
+                <button type="button" class="cbtn" id="btn-snap" title="${en ? "Save Snapshot" : "Anlık Fotoğraf İndir"}"><ha-icon icon="mdi:camera-outline" style="--mdc-icon-size:17px"></ha-icon></button>
+                ${c.light_entity ? `<button type="button" class="cbtn" id="btn-light" title="${en ? "Toggle Room Light" : "Oda Işığını Aç / Kapat"}"><ha-icon icon="mdi:lightbulb-outline" style="--mdc-icon-size:17px"></ha-icon></button>` : ""}
+              </div>
+              <div class="ctrl-grp">
+                <button type="button" class="cbtn" id="btn-priv" title="${en ? "Privacy Shield" : "Gizlilik Perdesi"}"><ha-icon icon="mdi:eye-off-outline" style="--mdc-icon-size:17px"></ha-icon></button>
+                <button type="button" class="cbtn" id="btn-reload" title="${en ? "Reload Stream" : "Yayını Yenile"}"><ha-icon icon="mdi:refresh" style="--mdc-icon-size:17px"></ha-icon></button>
+                <button type="button" class="cbtn" id="btn-fs" title="${en ? "Fullscreen" : "Tam Ekran"}"><ha-icon icon="mdi:fullscreen" style="--mdc-icon-size:18px"></ha-icon></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      this.shadowRoot.getElementById("priv-ov").onclick = () => {
+        this._manualPrivacy = false;
+        this._syncDynamic();
+      };
+      this.shadowRoot.getElementById("btn-priv").onclick = () => {
+        this._manualPrivacy = !this._isPrivacyOn();
+        this._syncDynamic();
+      };
+      this.shadowRoot.getElementById("btn-mute").onclick = () => {
+        this._muted = !this._muted;
+        const v = this._findVideoEl();
+        if (v) v.muted = this._muted;
+        this._syncDynamic();
+      };
+      this.shadowRoot.getElementById("btn-snap").onclick = () => this._takeSnapshot();
+      this.shadowRoot.getElementById("btn-reload").onclick = () => this._mountPlayer(true);
+      this.shadowRoot.getElementById("btn-fs").onclick = () => this._toggleFullscreen();
+      const lBtn = this.shadowRoot.getElementById("btn-light");
+      if (lBtn) {
+        lBtn.onclick = () => {
+          if (this._hass && c.light_entity) {
+            const dom = c.light_entity.split(".")[0];
+            this._hass.callService(dom === "light" ? "light" : "homeassistant", "toggle", { entity_id: c.light_entity });
+          }
+        };
+      }
+    }
+
+    _syncDynamic() {
+      const c = this._config || {};
+      const card = this.shadowRoot.getElementById("card");
+      if (!card) return;
+      const priv = this._isPrivacyOn();
+      const alertOn = Boolean(c.alert_entity && this._hass?.states[c.alert_entity]?.state === "on");
+      card.classList.toggle("alert", alertOn);
+      this.shadowRoot.getElementById("priv-ov")?.classList.toggle("show", priv);
+      this.shadowRoot.getElementById("ldot")?.classList.toggle("off", priv);
+      this.shadowRoot.getElementById("btn-priv")?.classList.toggle("on", priv);
+      const icMute = this.shadowRoot.getElementById("ic-mute");
+      if (icMute) icMute.setAttribute("icon", this._muted ? "mdi:volume-off" : "mdi:volume-high");
+      this.shadowRoot.getElementById("btn-mute")?.classList.toggle("on", !this._muted);
+      const lBtn = this.shadowRoot.getElementById("btn-light");
+      if (lBtn && c.light_entity && this._hass) {
+        lBtn.classList.toggle("lit", this._hass.states[c.light_entity]?.state === "on");
+      }
+      this._mountPlayer(false);
+    }
+  }
+
+  class FaewoxCameraCardEditor extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: "open" }); this._config = {}; this._hass = null; }
+    setConfig(c) { this._config = Object.assign(FaewoxCameraCard.getStubConfig(), c || {}); this._render(); }
+    set hass(h) { this._hass = h; if (!this.shadowRoot.innerHTML) this._render(); }
+    _emit(p) {
+      this._config = Object.assign({}, this._config, p);
+      this.dispatchEvent(new CustomEvent("config-changed", { bubbles: true, composed: true, detail: { config: this._config } }));
+      this._render();
+    }
+    _render() {
+      const c = this._config || {};
+      const en = getLang(this._hass) === "en";
+      const all = this._hass ? Object.keys(this._hass.states).sort() : [];
+      const cams = all.filter((e) => e.startsWith("camera."));
+      const lights = all.filter((e) => e.startsWith("light.") || e.startsWith("switch."));
+      const persons = all.filter((e) => e.startsWith("person.") || e.startsWith("binary_sensor.") || e.startsWith("input_boolean."));
+      const bins = all.filter((e) => e.startsWith("binary_sensor."));
+      const icSvg = resolveSvg(c.icon || "");
+
+      this.shadowRoot.innerHTML = `
+        <style>${ACCORDION_CSS}</style>
+        <div class="wrap">
+          <details class="acc" open>
+            <summary>${en ? "1. Camera & Stream" : "1. Kamera & Yayın"}</summary>
+            <div class="acc-body">
+              <div class="g2">
+                <label class="fld">${en ? "Title" : "Başlık"}<input id="title" type="text" value="${c.title || ""}" placeholder="Cave Camera" /></label>
+                <label class="fld">${en ? "Aspect Ratio" : "En-Boy Oranı"}
+                  <select id="aspect_ratio">
+                    <option value="16/9" ${(c.aspect_ratio || "16/9") === "16/9" ? "selected" : ""}>16:9 (Geniş)</option>
+                    <option value="4/3" ${c.aspect_ratio === "4/3" ? "selected" : ""}>4:3 (Klasik)</option>
+                    <option value="21/9" ${c.aspect_ratio === "21/9" ? "selected" : ""}>21:9 (Kompakt)</option>
+                  </select>
+                </label>
+              </div>
+              <label class="fld">${en ? "RTSP / Stream URL (WebRTC)" : "RTSP / Yayın Adresi (WebRTC)"}<input id="url" type="text" value="${c.url || ""}" placeholder="rtsp://user:pass@192.168.1.78:554/..." /></label>
+              <label class="fld">${en ? "Or HA Camera Entity (optional)" : "Veya HA Kamera Varlığı (opsiyonel)"}
+                <select id="entity"><option value="">${en ? "None" : "Yok"}</option>${cams.map((e) => `<option value="${e}" ${c.entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+              </label>
+              <label class="chk"><input id="muted" type="checkbox" ${c.muted !== false ? "checked" : ""} /> ${en ? "Start Muted" : "Başlangıçta Sessiz"}</label>
+            </div>
+          </details>
+
+          <details class="acc" open>
+            <summary>${en ? "2. Design & Quick Controls" : "2. Tasarım & Hızlı Kontroller"}</summary>
+            <div class="acc-body">
+              <div class="g2">
+                <label class="fld">${en ? "Accent Color" : "Vurgu Rengi"}
+                  <div class="row">
+                    <input id="accent_color_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(c.accent_color || "") ? c.accent_color : "#DE541E"}" />
+                    <input id="accent_color" type="text" value="${c.accent_color || "#DE541E"}" />
+                  </div>
+                </label>
+                <label class="fld">${en ? "Quick Room Light Button" : "Hızlı Oda Işığı Butonu"}
+                  <select id="light_entity"><option value="">${en ? "None" : "Yok"}</option>${lights.map((e) => `<option value="${e}" ${c.light_entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+              </div>
+              <label class="fld">${en ? "Icon" : "İkon"}
+                <div class="row">
+                  <div class="pv">${icSvg || `<ha-icon icon="${c.icon || "mdi:cctv"}" style="--mdc-icon-size:20px"></ha-icon>`}</div>
+                  <input id="icon" type="text" value="${c.icon || "mdi:cctv"}" placeholder="mdi:cctv" />
+                </div>
+              </label>
+            </div>
+          </details>
+
+          <details class="acc">
+            <summary>${en ? "3. Privacy Shield & Motion Alert" : "3. Gizlilik Perdesi & Hareket Uyarısı"}</summary>
+            <div class="acc-body">
+              <label class="chk"><input id="auto_privacy" type="checkbox" ${c.auto_privacy ? "checked" : ""} /> ${en ? "Auto-hide stream when Home" : "Evdeyken görüntüyü otomatik gizle"}</label>
+              <div class="g2">
+                <label class="fld">${en ? "Privacy Entity (Person / Switch)" : "Gizlilik Varlığı (Kişi / Anahtar)"}
+                  <select id="privacy_entity"><option value="">${en ? "None" : "Yok"}</option>${persons.map((e) => `<option value="${e}" ${c.privacy_entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+                <label class="fld">${en ? "Alert Sensor (Door / Motion)" : "Uyarı Sensörü (Kapı / Hareket)"}
+                  <select id="alert_entity"><option value="">${en ? "None" : "Yok"}</option>${bins.map((e) => `<option value="${e}" ${c.alert_entity === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+                </label>
+              </div>
+            </div>
+          </details>
+        </div>
+      `;
+
+      ["title", "aspect_ratio", "url", "entity", "accent_color", "light_entity", "icon", "privacy_entity", "alert_entity"].forEach((k) => {
+        this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
+      });
+      this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      this.shadowRoot.getElementById("muted").onchange = (e) => this._emit({ muted: e.target.checked });
+      this.shadowRoot.getElementById("auto_privacy").onchange = (e) => this._emit({ auto_privacy: e.target.checked });
+      attachIconPicker(this.shadowRoot, this.shadowRoot.getElementById("icon"), (val) => this._emit({ icon: val }));
+    }
+  }
+
   // Register all cards & editors
+  if (!customElements.get("faewox-camera-card")) customElements.define("faewox-camera-card", FaewoxCameraCard);
+  if (!customElements.get("faewox-camera-card-editor")) customElements.define("faewox-camera-card-editor", FaewoxCameraCardEditor);
   if (!customElements.get("faewox-mobile-nav-card")) customElements.define("faewox-mobile-nav-card", FaewoxMobileNavCard);
   if (!customElements.get("faewox-mobile-nav-card-editor")) customElements.define("faewox-mobile-nav-card-editor", FaewoxMobileNavCardEditor);
   if (!customElements.get("faewox-thermostat-card")) customElements.define("faewox-thermostat-card", FaewoxThermostatCard);
@@ -3497,6 +3905,7 @@
     { type: "faewox-person-card", name: "Faewox Kişi Kartı", description: "Obsidian uyumlu kişi + evde/dışarıda + pil kartı", preview: true },
     { type: "faewox-select-card", name: "Faewox Seçim Kutusu", description: "Obsidian uyumlu renkli sahne/seçim kutusu kartı", preview: true },
     { type: "faewox-mobile-nav-card", name: "Faewox Mobil Alt Menü (Footer)", description: "Mobil uygulama görünümlü cam efektli alt gezinme çubuğu", preview: true },
+    { type: "faewox-camera-card", name: "Faewox Akıllı Kamera Kartı", description: "Obsidian WebRTC kamera: Canlı rozet, Gizlilik perdesi, Snapshot, Hızlı Işık ve Hareket uyarısı", preview: true },
   ].forEach((meta) => {
     if (!window.customCards.some((c) => c.type === meta.type)) window.customCards.push(meta);
   });
