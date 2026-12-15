@@ -1086,11 +1086,12 @@
 
     getGridOptions() {
       const cmp = Boolean(this._config?.compact);
+      if (cmp) return { columns: 3, min_columns: 2 };
       return {
         columns: 3,
         min_columns: 2,
-        rows: cmp ? 1 : 2,
-        min_rows: 1,
+        rows: 2,
+        min_rows: 2,
       };
     }
 
@@ -1381,14 +1382,14 @@
             50% { filter: drop-shadow(0 0 11px rgba(255,255,255,0.45)); }
           }
           .tile {
-            position: relative; height: 100%; box-sizing: border-box;
+            position: relative; height: ${cmp ? "78px" : "100%"}; box-sizing: border-box;
             user-select: none; -webkit-user-select: none; cursor: pointer;
-            background: ${bgCol}; border: 1.5px solid ${borderCol}; border-radius: ${cmp ? "13px" : "17px"};
-            padding: ${cmp ? "4px 4px" : "10px 6px"}; display: flex; flex-direction: column; align-items: center; justify-content: center;
-            gap: ${cmp ? "1px" : "4px"}; text-align: center; min-height: ${cmp ? "52px" : "82px"}; transition: transform .12s, border-color .2s, background .2s;
+            background: ${bgCol}; border: 1.5px solid ${borderCol}; border-radius: ${cmp ? "15px" : "17px"};
+            padding: ${cmp ? "7px 5px" : "10px 6px"}; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: ${cmp ? "3px" : "4px"}; text-align: center; min-height: ${cmp ? "78px" : "82px"}; transition: transform .12s, border-color .2s, background .2s;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
           }
-          ${cmp ? `.ic{width:20px!important;height:20px!important;} .nm{font-size:10.5px!important;line-height:1.15;} .st{font-size:9.5px!important;line-height:1.1;}` : ""}
+          ${cmp ? `.ic{width:25px!important;height:25px!important;} .nm{font-size:11.5px!important;line-height:1.18;} .st{font-size:10.5px!important;line-height:1.12;}` : ""}
           .tile:hover { border-color: rgba(255,255,255,0.22); }
           .tile:active { transform: scale(.96); }
           .bdg {
