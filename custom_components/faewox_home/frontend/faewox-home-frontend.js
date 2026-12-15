@@ -676,10 +676,12 @@
     return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [255, 255, 255];
   }
 
-  function openLightPopup(hass, cfg) {
-    if (!hass || !cfg || !cfg.entity) return;
+  function openLightPopup(initialHass, cfg) {
+    if (!initialHass || !cfg || !cfg.entity) return;
     const old = document.getElementById("faewox-light-modal-host");
     if (old) old.remove();
+
+    const getHass = () => document.querySelector("home-assistant")?.hass || initialHass;
 
     const host = document.createElement("div");
     host.id = "faewox-light-modal-host";
@@ -688,14 +690,31 @@
 
     let activeTab = "color";
     let targetId = cfg.entity;
+    let isDragging = false;
+    let lastSig = "";
+    const opt = {}; // { [eid]: { on?, briPct?, effect?, preset?, until } }
+    const setOpt = (eid, patch, ms = 3000) => {
+      opt[eid] = Object.assign({}, opt[eid] || {}, patch, { until: Date.now() + ms });
+    };
+    const getOpt = (eid) => {
+      const o = opt[eid];
+      if (!o) return null;
+      if (Date.now() > o.until) {
+        delete opt[eid];
+        return null;
+      }
+      return o;
+    };
+
     const rawSegs = Array.isArray(cfg.segments) ? cfg.segments.filter(Boolean) : [];
     const segObjs = rawSegs
       .map((s) => (typeof s === "string" ? { entity: s, name: "" } : { entity: s.entity || s.entity_id || "", name: s.name || "" }))
       .filter((s) => s.entity);
     const segIds = segObjs.map((s) => s.entity);
     const segNameOf = (eid) => {
+      const h = getHass();
       const found = segObjs.find((s) => s.entity === eid);
-      return (found && found.name) || hass.states[eid]?.attributes?.friendly_name || eid;
+      return (found && found.name) || h.states[eid]?.attributes?.friendly_name || eid;
     };
     const presetEntity = cfg.preset_entity || "";
 
@@ -704,7 +723,26 @@
     document.documentElement.style.overflow = "hidden";
     document.body.style.overflow = "hidden";
 
+    const syncState = () => {
+      if (isDragging) return;
+      const h = getHass();
+      const watch = [cfg.entity, ...segIds, presetEntity].filter(Boolean);
+      const sig = watch
+        .map((eid) => {
+          const s = h.states[eid];
+          const o = getOpt(eid);
+          return `${eid}:${s?.state}|${s?.attributes?.brightness}|${s?.attributes?.effect}|${s?.attributes?.rgb_color}|${o?.on}|${o?.briPct}|${o?.effect}|${o?.preset}`;
+        })
+        .join(";");
+      if (sig !== lastSig) {
+        lastSig = sig;
+        render();
+      }
+    };
+    const pollT = setInterval(syncState, 400);
+
     const close = () => {
+      clearInterval(pollT);
       window.removeEventListener("keydown", onKey);
       document.documentElement.style.overflow = prevHtmlOv;
       document.body.style.overflow = prevBodyOv;
@@ -715,45 +753,67 @@
     };
     window.addEventListener("keydown", onKey);
 
-    const stopEffectName = (eid) => {
-      const fxList = hass.states[eid]?.attributes?.effect_list;
-      if (!Array.isArray(fxList) || !fxList.length) return null;
-      return fxList.find((x) => /^(solid|none|off|normal)$/i.test(String(x).trim())) || null;
-    };
-
-    const callLight = (svc, data, clearEffect = false) => {
+    const callLight = (svc, data, explicitTarget = null) => {
+      const h = getHass();
+      const baseId = explicitTarget || targetId;
       const d = Object.assign({}, data || {});
       const isColorOrFx = d.rgb_color != null || d.color_temp_kelvin != null || d.effect != null;
       // WLED master light doesn't accept rgb_color/effect directly when segments exist — fan out to all segments!
-      const isMasterWithSegs = targetId === cfg.entity && segIds.length > 0;
-      const targets = isMasterWithSegs && svc === "turn_on" && isColorOrFx ? segIds : [targetId];
+      const isMasterWithSegs = baseId === cfg.entity && segIds.length > 0;
+      const targets = isMasterWithSegs && svc === "turn_on" && isColorOrFx ? segIds : [baseId];
 
-      if (isMasterWithSegs && svc === "turn_on" && isColorOrFx && hass.states[cfg.entity]?.state !== "on") {
-        hass.callService("light", "turn_on", { entity_id: cfg.entity });
+      if (svc === "toggle") {
+        const curOn = (getOpt(baseId)?.on ?? (h.states[baseId]?.state === "on"));
+        const nextOn = !curOn;
+        setOpt(baseId, { on: nextOn });
+        if (isMasterWithSegs) {
+          segIds.forEach((sid) => setOpt(sid, { on: nextOn }));
+        }
+      } else if (svc === "turn_off") {
+        setOpt(baseId, { on: false });
+        if (isMasterWithSegs) segIds.forEach((sid) => setOpt(sid, { on: false }));
+      } else if (svc === "turn_on") {
+        const patch = { on: true };
+        if (d.brightness_pct != null) patch.briPct = Number(d.brightness_pct);
+        if (d.effect != null) patch.effect = d.effect;
+        if (isMasterWithSegs && isColorOrFx) {
+          setOpt(cfg.entity, patch);
+          if (h.states[cfg.entity]?.state !== "on") {
+            h.callService("light", "turn_on", { entity_id: cfg.entity });
+          }
+        }
+        targets.forEach((eid) => setOpt(eid, patch));
       }
 
       targets.forEach((eid) => {
-        const payload = Object.assign({ entity_id: eid }, d);
-        if (clearEffect && svc === "turn_on") {
-          const stopFx = stopEffectName(eid);
-          if (stopFx) payload.effect = stopFx;
-        }
-        hass.callService("light", svc, payload);
+        h.callService("light", svc, Object.assign({ entity_id: eid }, d));
       });
-      setTimeout(render, 260);
+      lastSig = "";
+      render();
+    };
+
+    const getEffState = (eid) => {
+      const h = getHass();
+      const s = h.states[eid];
+      const o = getOpt(eid);
+      const attrs = s?.attributes || {};
+      const on = o?.on != null ? o.on : s?.state === "on";
+      const haBri = attrs.brightness != null ? Math.round((attrs.brightness / 255) * 100) : on ? 100 : 0;
+      const briPct = o?.briPct != null ? o.briPct : on ? haBri : 0;
+      const effect = o?.effect != null ? o.effect : attrs.effect || "";
+      return { s, attrs, on, briPct, effect };
     };
 
     const render = () => {
-      const st = hass.states[targetId] || hass.states[cfg.entity];
+      const h = getHass();
+      const { s: st, attrs, on, briPct } = getEffState(targetId);
       if (!st) return close();
-      const on = st.state === "on";
-      const attrs = st.attributes || {};
       const fxSourceId =
         Array.isArray(attrs.effect_list) && attrs.effect_list.length
           ? targetId
-          : segIds.find((sid) => Array.isArray(hass.states[sid]?.attributes?.effect_list) && hass.states[sid].attributes.effect_list.length) || targetId;
-      const fxSourceAttrs = hass.states[fxSourceId]?.attributes || attrs;
-      const briPct = on && attrs.brightness != null ? Math.round((attrs.brightness / 255) * 100) : 0;
+          : segIds.find((sid) => Array.isArray(h.states[sid]?.attributes?.effect_list) && h.states[sid].attributes.effect_list.length) || targetId;
+      const fxEff = getEffState(fxSourceId);
+      const fxSourceAttrs = fxEff.attrs || attrs;
       const rgb = Array.isArray(attrs.rgb_color)
         ? attrs.rgb_color
         : Array.isArray(fxSourceAttrs.rgb_color)
@@ -761,8 +821,9 @@
         : [34, 230, 245];
       const hex = rgbToHex(rgb);
       const effects = Array.isArray(fxSourceAttrs.effect_list) ? fxSourceAttrs.effect_list : [];
-      const activeEffect = fxSourceAttrs.effect || attrs.effect || "";
-      const presetSt = presetEntity ? hass.states[presetEntity] : null;
+      const activeEffect = fxEff.effect || "";
+      const presetSt = presetEntity ? h.states[presetEntity] : null;
+      const activePreset = getOpt(presetEntity)?.preset ?? presetSt?.state ?? "";
       const presets = presetSt && Array.isArray(presetSt.attributes?.options) ? presetSt.attributes.options : [];
       const hasEffects = effects.length > 0 || presets.length > 0;
       const hasSegments = segObjs.length > 0;
@@ -834,7 +895,7 @@
             <div class="bar-row">
               <button class="pwr" id="pwr" title="Aç / Kapat">⏻</button>
               <div class="slider-wrap">
-                <div class="slider-lbl"><span>Parlaklık</span><strong>%${briPct}</strong></div>
+                <div class="slider-lbl"><span>Parlaklık</span><strong id="bri-lbl">%${briPct}</strong></div>
                 <input id="bri" type="range" min="1" max="100" value="${Math.max(1, briPct)}" />
               </div>
             </div>
@@ -866,15 +927,10 @@
                 : activeTab === "effect"
                 ? `
                   ${
-                    stopEffectName(fxSourceId) && (activeEffect !== stopEffectName(fxSourceId) || (presetSt && presetSt.state && presetSt.state !== "—"))
-                      ? `<button class="lbtn" id="stop-fx" style="width:100%;margin-bottom:10px;text-align:center;background:rgba(239,68,68,.16);border-color:rgba(239,68,68,.45);color:#FCA5A5;font-weight:700">■ Efekti Durdur (Normal Renge Dön)</button>`
-                      : ""
-                  }
-                  ${
                     presets.length
                       ? `<div class="lbl">Presetler</div>
                          <div class="list" style="margin-bottom:10px">
-                           ${presets.map((p) => `<button class="lbtn ${presetSt.state === p ? "on" : ""}" data-pre="${p}">${p}</button>`).join("")}
+                           ${presets.map((p) => `<button class="lbtn ${activePreset === p ? "on" : ""}" data-pre="${p}">${p}</button>`).join("")}
                          </div>`
                       : ""
                   }
@@ -882,37 +938,44 @@
                     effects.length
                       ? `<div class="lbl">Işık Efektleri</div>
                          <div class="list">
-                           ${effects.map((fx) => `<button class="lbtn ${activeEffect === fx ? "on" : ""}" data-fx="${fx}">${fx}</button>`).join("")}
+                           ${effects.map((fx) => `<button class="lbtn ${activeEffect.toLowerCase() === String(fx).toLowerCase() ? "on" : ""}" data-fx="${fx}">${fx}</button>`).join("")}
                          </div>`
                       : ""
                   }
                 `
                 : `
-                  <div class="lbl">Segment Seç (Renk/Parlaklık Seçili Segmente Uygulanır)</div>
-                  <div style="display:grid;gap:7px;max-height:240px;overflow-y:auto">
-                    <div style="display:flex;gap:6px">
-                      <button class="lbtn ${targetId === cfg.entity ? "on" : ""}" style="flex:1;display:flex;align-items:center;justify-content:space-between" data-seg="${cfg.entity}">
-                        <span>Tümü (Ana Işık)</span>
-                        <span style="font-size:11px;opacity:.75">${hass.states[cfg.entity]?.state === "on" ? "Açık" : "Kapalı"}</span>
-                      </button>
-                      <button class="lbtn" data-segtog="${cfg.entity}" style="width:40px;text-align:center;flex:none;color:${hass.states[cfg.entity]?.state === "on" ? "#22E6F5" : "#8B919A"}" title="Aç / Kapat">⏻</button>
-                    </div>
+                  <div class="lbl">Segmentler (İsme tıkla = Renk · Sürgü = Parlaklık)</div>
+                  <div style="display:grid;gap:8px;max-height:270px;overflow-y:auto;padding-right:2px">
+                    ${(() => {
+                      const mEff = getEffState(cfg.entity);
+                      return `<div style="background:#18191D;border:1px solid ${targetId === cfg.entity ? "rgba(34,230,245,.55)" : "rgba(255,255,255,.08)"};border-radius:12px;padding:8px 10px;display:grid;gap:6px">
+                        <div style="display:flex;align-items:center;gap:6px">
+                          <button type="button" data-seg="${cfg.entity}" style="flex:1;background:none;border:none;color:${targetId === cfg.entity ? "#22E6F5" : "#ECEDEE"};font-size:12.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:0;text-align:left">
+                            <span>Tümü (Ana Işık)</span>
+                            <span data-seglbl="${cfg.entity}" style="font-size:11px;color:#9AA0A6;font-weight:600">${mEff.on ? `%${mEff.briPct}` : "Kapalı"}</span>
+                          </button>
+                          <button type="button" data-segtog="${cfg.entity}" style="width:30px;height:28px;border-radius:8px;border:1px solid rgba(255,255,255,.10);background:${mEff.on ? "rgba(34,230,245,.18)" : "#1F2125"};color:${mEff.on ? "#22E6F5" : "#8B919A"};cursor:pointer;font-size:14px;flex:none;display:grid;place-items:center" title="Aç / Kapat">⏻</button>
+                        </div>
+                        <input type="range" min="1" max="100" value="${Math.max(1, mEff.briPct)}" data-segbri="${cfg.entity}" style="width:100%;height:6px;accent-color:#22E6F5;cursor:pointer" />
+                      </div>`;
+                    })()}
                     ${segObjs
                       .map((so) => {
-                        const s = hass.states[so.entity];
-                        const sOn = s && s.state === "on";
-                        const sRgb = Array.isArray(s?.attributes?.rgb_color) ? rgbToHex(s.attributes.rgb_color) : "#F59E0B";
-                        const sBri = sOn && s.attributes?.brightness != null ? `%${Math.round((s.attributes.brightness / 255) * 100)}` : sOn ? "Açık" : "Kapalı";
+                        const sEff = getEffState(so.entity);
+                        const sRgb = Array.isArray(sEff.attrs?.rgb_color) ? rgbToHex(sEff.attrs.rgb_color) : "#F59E0B";
                         const nm = segNameOf(so.entity);
-                        return `<div style="display:flex;gap:6px">
-                          <button class="lbtn ${targetId === so.entity ? "on" : ""}" style="flex:1;display:flex;align-items:center;justify-content:space-between;gap:8px" data-seg="${so.entity}">
-                            <span style="display:inline-flex;align-items:center;gap:7px;min-width:0;overflow:hidden;text-overflow:ellipsis">
-                              <span style="width:9px;height:9px;border-radius:50%;flex:none;background:${sOn ? sRgb : "#475569"};box-shadow:${sOn ? `0 0 7px ${sRgb}` : "none"}"></span>
-                              <span style="overflow:hidden;text-overflow:ellipsis">${nm}</span>
-                            </span>
-                            <span style="font-size:11px;opacity:.75;flex:none">${sBri}</span>
-                          </button>
-                          <button class="lbtn" data-segtog="${so.entity}" style="width:40px;text-align:center;flex:none;color:${sOn ? "#22E6F5" : "#8B919A"}" title="Aç / Kapat">⏻</button>
+                        return `<div style="background:#18191D;border:1px solid ${targetId === so.entity ? "rgba(34,230,245,.55)" : "rgba(255,255,255,.08)"};border-radius:12px;padding:8px 10px;display:grid;gap:6px">
+                          <div style="display:flex;align-items:center;gap:6px">
+                            <button type="button" data-seg="${so.entity}" style="flex:1;background:none;border:none;color:${targetId === so.entity ? "#22E6F5" : "#ECEDEE"};font-size:12.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0;text-align:left;min-width:0">
+                              <span style="display:inline-flex;align-items:center;gap:7px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                                <span style="width:9px;height:9px;border-radius:50%;flex:none;background:${sEff.on ? sRgb : "#475569"};box-shadow:${sEff.on ? `0 0 7px ${sRgb}` : "none"}"></span>
+                                <span style="overflow:hidden;text-overflow:ellipsis">${nm}</span>
+                              </span>
+                              <span data-seglbl="${so.entity}" style="font-size:11px;color:#9AA0A6;font-weight:600;flex:none">${sEff.on ? `%${sEff.briPct}` : "Kapalı"}</span>
+                            </button>
+                            <button type="button" data-segtog="${so.entity}" style="width:30px;height:28px;border-radius:8px;border:1px solid rgba(255,255,255,.10);background:${sEff.on ? "rgba(34,230,245,.18)" : "#1F2125"};color:${sEff.on ? "#22E6F5" : "#8B919A"};cursor:pointer;font-size:14px;flex:none;display:grid;place-items:center" title="Aç / Kapat">⏻</button>
+                          </div>
+                          <input type="range" min="1" max="100" value="${Math.max(1, sEff.briPct)}" data-segbri="${so.entity}" style="width:100%;height:6px;accent-color:${sEff.on ? sRgb : "#64748B"};cursor:pointer" />
                         </div>`;
                       })
                       .join("")}
@@ -926,31 +989,54 @@
       shadow.getElementById("ov").onclick = (e) => { if (e.target.id === "ov") close(); };
       shadow.getElementById("xbtn").onclick = close;
       shadow.getElementById("pwr").onclick = () => callLight("toggle");
-      shadow.getElementById("bri").onchange = (e) => callLight("turn_on", { brightness_pct: Number(e.target.value) });
+      const briEl = shadow.getElementById("bri");
+      const briLbl = shadow.getElementById("bri-lbl");
+      briEl.onpointerdown = () => { isDragging = true; };
+      briEl.oninput = (e) => {
+        isDragging = true;
+        if (briLbl) briLbl.textContent = `%${e.target.value}`;
+      };
+      briEl.onchange = (e) => {
+        isDragging = false;
+        callLight("turn_on", { brightness_pct: Number(e.target.value) });
+      };
+      briEl.onpointerup = () => { setTimeout(() => { isDragging = false; }, 120); };
       shadow.querySelectorAll("[data-t]").forEach((b) => { b.onclick = () => { activeTab = b.dataset.t; render(); }; });
-      shadow.querySelectorAll("[data-k]").forEach((b) => { b.onclick = () => callLight("turn_on", { color_temp_kelvin: Number(b.dataset.k) }, true); });
-      shadow.querySelectorAll("[data-rgb]").forEach((b) => { b.onclick = () => callLight("turn_on", { rgb_color: b.dataset.rgb.split(",").map(Number) }, true); });
+      shadow.querySelectorAll("[data-k]").forEach((b) => { b.onclick = () => callLight("turn_on", { color_temp_kelvin: Number(b.dataset.k) }); });
+      shadow.querySelectorAll("[data-rgb]").forEach((b) => { b.onclick = () => callLight("turn_on", { rgb_color: b.dataset.rgb.split(",").map(Number) }); });
       const cpick = shadow.getElementById("cpick");
-      if (cpick) cpick.onchange = (e) => callLight("turn_on", { rgb_color: hexToRgb(e.target.value) }, true);
-      const stopFxBtn = shadow.getElementById("stop-fx");
-      if (stopFxBtn) {
-        stopFxBtn.onclick = () => {
-          const sf = stopEffectName(fxSourceId);
-          if (sf) callLight("turn_on", { effect: sf });
-        };
-      }
+      if (cpick) cpick.onchange = (e) => callLight("turn_on", { rgb_color: hexToRgb(e.target.value) });
       shadow.querySelectorAll("[data-segtog]").forEach((b) => {
         b.onclick = (e) => {
           e.stopPropagation();
-          hass.callService("light", "toggle", { entity_id: b.dataset.segtog });
-          setTimeout(render, 260);
+          callLight("toggle", null, b.dataset.segtog);
         };
+      });
+      shadow.querySelectorAll("[data-segbri]").forEach((inp) => {
+        const eid = inp.dataset.segbri;
+        const lbl = shadow.querySelector(`[data-seglbl="${eid}"]`);
+        inp.onpointerdown = (e) => { e.stopPropagation(); isDragging = true; };
+        inp.oninput = (e) => {
+          e.stopPropagation();
+          isDragging = true;
+          if (lbl) lbl.textContent = `%${e.target.value}`;
+        };
+        inp.onchange = (e) => {
+          e.stopPropagation();
+          isDragging = false;
+          callLight("turn_on", { brightness_pct: Number(e.target.value) }, eid);
+        };
+        inp.onpointerup = () => { setTimeout(() => { isDragging = false; }, 120); };
       });
       shadow.querySelectorAll("[data-fx]").forEach((b) => { b.onclick = () => callLight("turn_on", { effect: b.dataset.fx }); });
       shadow.querySelectorAll("[data-pre]").forEach((b) => {
         b.onclick = () => {
-          hass.callService("select", "select_option", { entity_id: presetEntity, option: b.dataset.pre });
-          setTimeout(render, 220);
+          const h = getHass();
+          const chosen = b.dataset.pre;
+          setOpt(presetEntity, { preset: chosen });
+          h.callService("select", "select_option", { entity_id: presetEntity, option: chosen });
+          lastSig = "";
+          render();
         };
       });
       shadow.querySelectorAll("[data-seg]").forEach((b) => { b.onclick = () => { targetId = b.dataset.seg; activeTab = "color"; render(); }; });
