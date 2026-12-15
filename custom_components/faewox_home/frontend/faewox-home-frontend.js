@@ -1797,15 +1797,19 @@
       const name = cfg.name || a.friendly_name || "Kombi";
       const hvac = st ? st.state : "off";
       const on = hvac !== "off" && hvac !== "unavailable";
-      const heating = a.hvac_action ? a.hvac_action === "heating" : hvac === "heat";
       const hSt = cfg.heater_entity && this._hass ? this._hass.states[cfg.heater_entity] : null;
+      const relayKnown = Boolean(hSt && hSt.state !== "unavailable" && hSt.state !== "unknown");
+      const heating = relayKnown ? hSt.state === "on" : a.hvac_action ? a.hvac_action === "heating" : hvac === "heat";
+      const en = getLang(this._hass) === "en";
       const lastIso = hSt?.last_changed || st?.last_changed || "";
       const lastClock = lastIso
-        ? new Date(lastIso).toLocaleTimeString(getLang(this._hass) === "en" ? "en-GB" : "tr-TR", { hour: "2-digit", minute: "2-digit" })
+        ? new Date(lastIso).toLocaleTimeString(en ? "en-GB" : "tr-TR", { hour: "2-digit", minute: "2-digit" })
         : "";
       const lastRel = lastIso ? relTimeTr(lastIso, this._hass) : "";
       const lastRunStr = lastIso
-        ? `${hSt && hSt.state === "on" ? (getLang(this._hass) === "en" ? "Started" : "Başladı") : getLang(this._hass) === "en" ? "Last" : "Son"}: ${lastClock} · ${lastRel}`
+        ? heating
+          ? `${en ? "Relay ON · Started" : "Röle Açık · Başladı"}: ${lastClock} · ${lastRel}`
+          : `${en ? "Relay OFF · Stopped" : "Röle Kapalı · Durdu"}: ${lastClock} · ${lastRel}`
         : "";
       const curT = a.current_temperature != null ? Number(a.current_temperature) : null;
       const tgtT = a.temperature != null ? Number(a.temperature) : 22;
@@ -1813,7 +1817,11 @@
       const maxT = Number(a.max_temp ?? 28);
       const step = Number(a.target_temp_step ?? 0.5);
       const pct = Math.max(0, Math.min(1, (tgtT - minT) / Math.max(1, maxT - minT)));
-      const col = cfg.accent_color || this._tempColor(tgtT, on);
+      // 3 distinct visual palettes:
+      // 1) Firing (relay ON) -> warm fiery orange/red
+      // 2) Standby (thermostat ON, relay OFF) -> calm cool slate (clearly NOT burning!)
+      // 3) Off -> ice blue
+      const col = !on ? "#7DD3FC" : heating ? cfg.accent_color || this._tempColor(tgtT, true) : "#94A3B8";
       const customIc = cfg.icon ? resolveSvg(cfg.icon) : "";
 
       // 270° circular arc (r=74, circumference=464.96, 270° = 348.72)
@@ -1828,9 +1836,14 @@
         ticks += `<line x1="100" y1="14" x2="100" y2="${i % 6 === 0 ? 22 : 19}" stroke="${activeTick ? col : "rgba(255,255,255,0.14)"}" stroke-width="${i % 6 === 0 ? 2 : 1.2}" stroke-linecap="round" transform="rotate(${deg + 90} 100 100)"/>`;
       }
 
-      const en = getLang(this._hass) === "en";
       const ecoT = Number(cfg.eco_temp ?? 18);
       const comfT = Number(cfg.comfort_temp ?? 22);
+      const bgGrad = !on
+        ? "linear-gradient(155deg, rgba(56,189,248,0.10) 0%, #131417 55%)"
+        : heating
+        ? `linear-gradient(155deg, ${col}28 0%, #131417 58%)`
+        : "linear-gradient(155deg, rgba(148,163,184,0.10) 0%, #131417 55%)";
+      const borderCol = !on ? "rgba(125,211,252,0.22)" : heating ? `${col}77` : "rgba(148,163,184,0.22)";
       this.shadowRoot.innerHTML = `
         <style>
           :host { display: block; }
@@ -1838,11 +1851,15 @@
             0%, 100% { border-color: rgba(125,211,252,0.16); box-shadow: inset 0 0 24px rgba(56,189,248,0.04); }
             50% { border-color: rgba(125,211,252,0.34); box-shadow: inset 0 0 36px rgba(56,189,248,0.10); }
           }
+          @keyframes kombi-fire-pulse {
+            0%, 100% { box-shadow: 0 0 0 0 ${col}22, inset 0 0 24px ${col}10; }
+            50% { box-shadow: 0 0 18px 0 ${col}33, inset 0 0 34px ${col}1c; }
+          }
           .card {
-            background: linear-gradient(155deg, ${on ? col + "22" : "rgba(56,189,248,0.10)"} 0%, #131417 55%);
-            border: 1px solid ${on ? col + "66" : "rgba(125,211,252,0.22)"};
+            background: ${bgGrad};
+            border: 1px solid ${borderCol};
             border-radius: 22px; padding: 16px 18px;
-            ${!on ? "animation: kombi-ice-breathe 4.5s ease-in-out infinite;" : ""}
+            ${!on ? "animation: kombi-ice-breathe 4.5s ease-in-out infinite;" : heating ? "animation: kombi-fire-pulse 3s ease-in-out infinite;" : ""}
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
             color: #ECEDEE;
           }
@@ -1850,12 +1867,12 @@
           .lhd { display: flex; align-items: center; gap: 12px; }
           .icb {
             width: 44px; height: 44px; border-radius: 14px;
-            background: ${on ? col + "24" : "rgba(56,189,248,0.14)"};
-            border: 1px solid ${on ? col + "55" : "rgba(125,211,252,0.35)"};
+            background: ${heating ? col + "28" : !on ? "rgba(56,189,248,0.14)" : "rgba(148,163,184,0.12)"};
+            border: 1px solid ${heating ? col + "66" : !on ? "rgba(125,211,252,0.35)" : "rgba(148,163,184,0.28)"};
             display: grid; place-items: center; color: ${col}; flex: none;
           }
           .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: ${col}; font-weight: 700; }
-          .nm { font-size: 15px; font-weight: 800; line-height: 1.15; margin-top: 1px; }
+          .nm { font-size: 15px; font-weight: 800; line-height: 1.15; margin-top: 1px; color: ${heating ? "#FFFFFF" : "#D8DCE2"}; }
           .sub-run { font-size: 11px; color: #9AA0A6; margin-top: 2px; font-variant-numeric: tabular-nums; }
           .pwr {
             height: 30px; padding: 0 13px; border-radius: 99px; border: 1px solid ${col}66;
@@ -1880,10 +1897,10 @@
         <div class="card">
           <div class="hd">
             <div class="lhd">
-              <div class="icb">${customIc ? `<span style="width:22px;height:22px;display:block">${customIc}</span>` : `<ha-icon icon="${cfg.icon || (on ? "mdi:fire" : "mdi:snowflake")}" style="--mdc-icon-size:22px"></ha-icon>`}</div>
+              <div class="icb">${customIc ? `<span style="width:22px;height:22px;display:block">${customIc}</span>` : `<ha-icon icon="${cfg.icon || (!on ? "mdi:snowflake" : heating ? "mdi:fire" : "mdi:fire-off")}" style="--mdc-icon-size:22px"></ha-icon>`}</div>
               <div>
                 <div class="lbl">${name}</div>
-                <div class="nm">${on ? (heating ? (en ? "Heating" : "Isıtıyor") : en ? "Standby" : "Beklemede") : en ? "Off" : "Kapalı"}</div>
+                <div class="nm">${!on ? (en ? "Off" : "Kapalı") : heating ? (en ? "Heating · Firing" : "Isıtıyor · Yanıyor") : en ? "Standby · Idle" : "Beklemede · Yanmıyor"}</div>
                 ${lastRunStr ? `<div class="sub-run">${lastRunStr}</div>` : ""}
               </div>
             </div>
@@ -1898,7 +1915,7 @@
                 stroke-dasharray="${arcLen} 500" stroke-dashoffset="${dashOff.toFixed(1)}" transform="rotate(135 100 100)" style="transition:stroke-dashoffset .3s ease, stroke .2s"/>
             </svg>
             <div class="center">
-              <div class="mode-txt">${!on ? (en ? "Off" : "Kapalı") : heating ? (en ? "Heating" : "Isıtıyor") : en ? "Ready" : "Hazır"}</div>
+              <div class="mode-txt">${!on ? (en ? "Off" : "Kapalı") : heating ? (en ? "Firing" : "Yanıyor") : en ? "Relay Off" : "Röle Kapalı"}</div>
               <div class="tgt">${tgtT.toFixed(1).replace(".", ",")}°</div>
               <div class="cur">${en ? "Room" : "Oda"} ${curT != null ? curT.toFixed(1).replace(".", ",") + "°C" : "—"}</div>
             </div>
@@ -2152,10 +2169,16 @@
       if (cfg.show_last_changed !== false) defaultStates.push("last_changed");
       const list = Array.isArray(cfg.display_states) ? cfg.display_states : defaultStates;
 
-      if (rawState === "opening") {
-        parts.push(inv ? (en ? "Closing..." : "Kapanıyor...") : en ? "Opening..." : "Açılıyor...");
-      } else if (rawState === "closing") {
-        parts.push(inv ? (en ? "Opening..." : "Açılıyor...") : en ? "Closing..." : "Kapanıyor...");
+      const movingAgeSec = st?.last_updated ? (Date.now() - new Date(st.last_updated).getTime()) / 1000 : 999;
+      const isActivelyMoving = (rawState === "opening" || rawState === "closing") && movingAgeSec < 45;
+
+      if (isActivelyMoving) {
+        parts.push(
+          rawState === "opening"
+            ? inv ? (en ? "Closing..." : "Kapanıyor...") : en ? "Opening..." : "Açılıyor..."
+            : inv ? (en ? "Opening..." : "Açılıyor...") : en ? "Closing..." : "Kapanıyor..."
+        );
+        parts.push(en ? `${openPct}% Open` : `%${openPct} Açık`);
       } else {
         for (const k of list) {
           if (k === "state") {
@@ -2230,15 +2253,32 @@
         </div>
       `;
 
-      const call = (svc) => {
-        if (this._hass && cfg.entity) this._hass.callService("cover", svc, { entity_id: cfg.entity });
+      const hasPos = a.current_position != null;
+      const call = (svc, data) => {
+        if (this._hass && cfg.entity) this._hass.callService("cover", svc, Object.assign({ entity_id: cfg.entity }, data || {}));
       };
       this.shadowRoot.getElementById("win").onclick = () => {
         if (cfg.entity) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: cfg.entity } }));
       };
-      this.shadowRoot.getElementById("open").onclick = () => call(inv ? "close_cover" : "open_cover");
-      this.shadowRoot.getElementById("stop").onclick = () => call("stop_cover");
-      this.shadowRoot.getElementById("close").onclick = () => call(inv ? "open_cover" : "close_cover");
+      this.shadowRoot.getElementById("open").onclick = () => {
+        if (hasPos) call("set_cover_position", { position: inv ? 0 : 100 });
+        else call(inv ? "close_cover" : "open_cover");
+      };
+      this.shadowRoot.getElementById("stop").onclick = () => {
+        call("stop_cover");
+        if (hasPos && a.current_position != null) {
+          setTimeout(() => {
+            const curSt = this._hass?.states?.[cfg.entity];
+            if (curSt && (curSt.state === "opening" || curSt.state === "closing") && curSt.attributes?.current_position != null) {
+              call("set_cover_position", { position: Number(curSt.attributes.current_position) });
+            }
+          }, 450);
+        }
+      };
+      this.shadowRoot.getElementById("close").onclick = () => {
+        if (hasPos) call("set_cover_position", { position: inv ? 100 : 0 });
+        else call(inv ? "open_cover" : "close_cover");
+      };
     }
   }
 
