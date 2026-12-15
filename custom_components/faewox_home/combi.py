@@ -30,8 +30,7 @@ class CombiManager:
         self.hass = hass
         self.store = store
         self._unsub_tick: CALLBACK_TYPE | None = None
-        self._last_in_window: bool | None = None
-        self._last_home: bool | None = None
+        self._last_should_heat: bool | None = None
 
     async def async_start(self) -> None:
         if not self._unsub_tick:
@@ -45,8 +44,7 @@ class CombiManager:
             self._unsub_tick = None
 
     def reload(self) -> None:
-        self._last_in_window = None
-        self._last_home = None
+        self._last_should_heat = None
 
     def _is_in_schedule(
         self, now: datetime, schedule: dict[str, list[dict[str, str]]]
@@ -88,61 +86,70 @@ class CombiManager:
         if not cfg.get("enabled"):
             return
         entity_id = cfg.get("climate_entity", "")
-        if not entity_id or not self.hass.states.get(entity_id):
+        st = self.hass.states.get(entity_id)
+        if not entity_id or not st:
             return
 
         local_now = dt_util.as_local(now)
         in_window = self._is_in_schedule(local_now, cfg.get("schedule", {}))
         use_presence = bool(cfg.get("use_presence", False))
         home = self._anyone_home() if use_presence else True
+        should_heat = in_window and home
 
-        # Only act on transitions so manual overrides during a window stay respected!
-        if self._last_in_window is None:
-            self._last_in_window = in_window
-            self._last_home = home
+        # Only act when effective heating eligibility actually changes (respects manual overrides!)
+        if self._last_should_heat is None:
+            self._last_should_heat = should_heat
             return
 
-        window_changed = in_window != self._last_in_window
-        home_changed = use_presence and (home != self._last_home)
-        self._last_in_window = in_window
-        self._last_home = home
-
-        if not window_changed and not home_changed:
+        if should_heat == self._last_should_heat:
             return
+        self._last_should_heat = should_heat
 
         away_mode = cfg.get("away_mode", "off")  # "off" | "eco"
         eco_temp = float(cfg.get("eco_temp", 18.0))
         comfort_temp = float(cfg.get("comfort_temp", 22.0))
+        min_temp = float(st.attributes.get("min_temp", 5.0))
+        max_temp = float(st.attributes.get("max_temp", 35.0))
 
-        if in_window and home:
+        if should_heat:
             await self.hass.services.async_call(
                 "climate",
                 "set_hvac_mode",
                 {"entity_id": entity_id, "hvac_mode": "heat"},
-                blocking=False,
+                blocking=True,
             )
+            clamped_comfort = max(min_temp, min(max_temp, comfort_temp))
             if away_mode == "eco":
                 await self.hass.services.async_call(
                     "climate",
                     "set_temperature",
-                    {"entity_id": entity_id, "temperature": comfort_temp},
+                    {"entity_id": entity_id, "temperature": clamped_comfort},
                     blocking=False,
                 )
         else:
-            if away_mode == "eco":
+            # Safety: if Eco temp is below thermostat min_temp, turn OFF instead of failing validation and heating at min_temp!
+            if away_mode == "eco" and eco_temp >= min_temp:
                 await self.hass.services.async_call(
                     "climate",
                     "set_hvac_mode",
                     {"entity_id": entity_id, "hvac_mode": "heat"},
-                    blocking=False,
+                    blocking=True,
                 )
+                clamped_eco = max(min_temp, min(max_temp, eco_temp))
                 await self.hass.services.async_call(
                     "climate",
                     "set_temperature",
-                    {"entity_id": entity_id, "temperature": eco_temp},
+                    {"entity_id": entity_id, "temperature": clamped_eco},
                     blocking=False,
                 )
             else:
+                if away_mode == "eco" and eco_temp < min_temp:
+                    _LOGGER.warning(
+                        "Faewox Combi: eco_temp (%.1f) is below %s min_temp (%.1f); turning boiler OFF safely instead.",
+                        eco_temp,
+                        entity_id,
+                        min_temp,
+                    )
                 await self.hass.services.async_call(
                     "climate",
                     "set_hvac_mode",

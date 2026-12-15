@@ -1797,7 +1797,16 @@
       const name = cfg.name || a.friendly_name || "Kombi";
       const hvac = st ? st.state : "off";
       const on = hvac !== "off" && hvac !== "unavailable";
-      const heating = a.hvac_action === "heating" || hvac === "heat";
+      const heating = a.hvac_action ? a.hvac_action === "heating" : hvac === "heat";
+      const hSt = cfg.heater_entity && this._hass ? this._hass.states[cfg.heater_entity] : null;
+      const lastIso = hSt?.last_changed || st?.last_changed || "";
+      const lastClock = lastIso
+        ? new Date(lastIso).toLocaleTimeString(getLang(this._hass) === "en" ? "en-GB" : "tr-TR", { hour: "2-digit", minute: "2-digit" })
+        : "";
+      const lastRel = lastIso ? relTimeTr(lastIso, this._hass) : "";
+      const lastRunStr = lastIso
+        ? `${hSt && hSt.state === "on" ? (getLang(this._hass) === "en" ? "Started" : "Başladı") : getLang(this._hass) === "en" ? "Last" : "Son"}: ${lastClock} · ${lastRel}`
+        : "";
       const curT = a.current_temperature != null ? Number(a.current_temperature) : null;
       const tgtT = a.temperature != null ? Number(a.temperature) : 22;
       const minT = Number(a.min_temp ?? 15);
@@ -1847,6 +1856,7 @@
           }
           .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: ${col}; font-weight: 700; }
           .nm { font-size: 15px; font-weight: 800; line-height: 1.15; margin-top: 1px; }
+          .sub-run { font-size: 11px; color: #9AA0A6; margin-top: 2px; font-variant-numeric: tabular-nums; }
           .pwr {
             height: 30px; padding: 0 13px; border-radius: 99px; border: 1px solid ${col}66;
             background: ${col}20; color: ${col}; font-size: 12px; font-weight: 700; cursor: pointer;
@@ -1874,6 +1884,7 @@
               <div>
                 <div class="lbl">${name}</div>
                 <div class="nm">${on ? (heating ? (en ? "Heating" : "Isıtıyor") : en ? "Standby" : "Beklemede") : en ? "Off" : "Kapalı"}</div>
+                ${lastRunStr ? `<div class="sub-run">${lastRunStr}</div>` : ""}
               </div>
             </div>
             <button class="pwr" id="pwr">${on ? (en ? "On" : "Açık") : en ? "Off" : "Kapalı"}</button>
@@ -2384,6 +2395,7 @@
           .icb svg { width: 22px; height: 22px; display: block; }
           .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: ${col}; font-weight: 700; }
           .nm { font-size: 15px; font-weight: 800; line-height: 1.15; margin-top: 1px; }
+          .sub-run { font-size: 11px; color: #9AA0A6; margin-top: 2px; font-variant-numeric: tabular-nums; }
           .net-pill {
             display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #D8DCE2; font-weight: 600;
             background: #18191D; border: 1px solid rgba(255,255,255,.08); padding: 5px 10px; border-radius: 99px; cursor: pointer;
@@ -2933,6 +2945,7 @@
   const FaewoxThermostatCardEditor = makeSimpleEditor(
     [
       { key: "entity", label: "Termostat Varlığı", label_en: "Thermostat Entity", domain: ["climate"] },
+      { key: "heater_entity", label: "Kuru Kontak Röle / Isıtıcı (Son Çalışma Zamanı)", label_en: "Boiler Relay / Heater (Last Run Time)", domain: ["switch", "binary_sensor"] },
       { key: "name", label: "Başlık", label_en: "Title", def: "Kombi" },
       { key: "eco_temp", label: "Eko Derece (°C)", label_en: "Eco Temp (°C)", type: "number", def: 18 },
       { key: "comfort_temp", label: "Konfor Derece (°C)", label_en: "Comfort Temp (°C)", type: "number", def: 22 },
