@@ -3706,7 +3706,7 @@
           <div id="lb-slot" style="width:100%;aspect-ratio:16/9;background:#0B0C0E;position:relative"></div>
         </div>
       `;
-      const close = () => ov.remove();
+      const close = () => { ov.remove(); this._mountPlayer(true); };
       ov.onclick = (e) => { if (e.target === ov) close(); };
       ov.querySelector("#lb-x").onclick = close;
       document.body.appendChild(ov);
@@ -3751,7 +3751,15 @@
           .card.alert { border-color: rgba(239,68,68,.85); animation: fwx-alert-ring 1.5s infinite; }
           .hd-bar {
             display: flex; align-items: center; justify-content: space-between; gap: 8px;
-            padding: 10px 14px; background: linear-gradient(155deg, ${col}18 0%, #131417 65%);
+            padding: 9px 14px; background: linear-gradient(155deg, ${col}22 0%, rgba(15,16,20,.74) 65%);
+            backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+            border-bottom: 1px solid rgba(255,255,255,.10);
+          }
+          .hd-bar.in-stage {
+            position: absolute; top: 0; left: 0; right: 0; z-index: 4; pointer-events: none;
+          }
+          .hd-bar.above-stage {
+            background: linear-gradient(155deg, ${col}18 0%, #131417 65%);
             border-bottom: 1px solid rgba(255,255,255,.07);
           }
           .hd-l { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
@@ -3808,8 +3816,8 @@
         </style>
         <div class="card" id="card">
           ${
-            hMode === "bar"
-              ? `<div class="hd-bar">
+            hMode === "above"
+              ? `<div class="hd-bar above-stage">
                   <span class="hd-l">
                     <span class="ldot" id="ldot"></span>
                     ${svgIc || `<ha-icon icon="${c.icon || "mdi:cctv"}" style="--mdc-icon-size:16px;color:${col}"></ha-icon>`}
@@ -3827,7 +3835,16 @@
               <div class="p-sub">${en ? "Tap to reveal live stream" : "Canlı yayını açmak için tıkla"}</div>
             </div>
             ${
-              hMode === "overlay"
+              hMode === "bar"
+                ? `<div class="hd-bar in-stage">
+                    <span class="hd-l">
+                      <span class="ldot" id="ldot"></span>
+                      ${svgIc || `<ha-icon icon="${c.icon || "mdi:cctv"}" style="--mdc-icon-size:16px;color:${col}"></ha-icon>`}
+                      <span>${c.title || "Camera"}</span>
+                    </span>
+                    ${showClock ? `<span class="clk" id="cam-clk">${new Date().toLocaleTimeString(en ? "en-GB" : "tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>` : ""}
+                  </div>`
+                : hMode === "overlay"
                 ? `<div class="top-bar">
                     <span class="pill">
                       <span class="ldot" id="ldot"></span>
@@ -3959,8 +3976,9 @@
               <div class="g2">
                 <label class="fld">${en ? "Header Style" : "Başlık Konumu"}
                   <select id="header_mode">
-                    <option value="bar" ${(c.header_mode || "bar") === "bar" ? "selected" : ""}>${en ? "Top Obsidian Bar (Clean)" : "Üst Çubuk (Video Tertemiz)"}</option>
-                    <option value="overlay" ${c.header_mode === "overlay" ? "selected" : ""}>${en ? "Floating Over Video" : "Video Üstü Rozet"}</option>
+                    <option value="bar" ${(c.header_mode || "bar") === "bar" ? "selected" : ""}>${en ? "Glass Bar (Inside Video)" : "Cam Üst Çubuk (Video İçi)"}</option>
+                    <option value="overlay" ${c.header_mode === "overlay" ? "selected" : ""}>${en ? "Floating Pills (Inside Video)" : "Yüzen Rozetler (Video İçi)"}</option>
+                    <option value="above" ${c.header_mode === "above" ? "selected" : ""}>${en ? "Top Bar (Above Video)" : "Ayrı Üst Çubuk (Video Üstü)"}</option>
                   </select>
                 </label>
                 <label class="fld">${en ? "Quick Room Light Button" : "Hızlı Oda Işığı Butonu"}
