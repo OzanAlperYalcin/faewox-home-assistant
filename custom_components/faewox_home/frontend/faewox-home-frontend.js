@@ -3591,13 +3591,30 @@
 
       if (customElements.get("webrtc-camera") && (c.url || c.entity)) {
         const el = document.createElement("webrtc-camera");
-        const wcCfg = { ui: false, muted: this._muted, style: "video{width:100%;height:100%;object-fit:cover;display:block;}" };
+        const wcCfg = {
+          ui: false,
+          muted: this._muted,
+          style:
+            "video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;} video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0!important;} .mode,.status,.header{display:none!important;}",
+        };
         if (c.url) wcCfg.url = c.url;
         if (c.entity) wcCfg.entity = c.entity;
         if (typeof el.setConfig === "function") el.setConfig(wcCfg);
         if (this._hass) el.hass = this._hass;
-        el.style.cssText = "display:block;width:100%;height:100%;";
+        el.style.cssText = "display:block;width:100%;height:100%;pointer-events:none;";
         slot.appendChild(el);
+        // Strip native HTML5 <video controls> attribute once WebRTC mounts it
+        const stripControls = () => {
+          const v = this._findVideoEl();
+          if (v) {
+            v.controls = false;
+            v.removeAttribute("controls");
+            v.muted = this._muted;
+          }
+        };
+        setTimeout(stripControls, 150);
+        setTimeout(stripControls, 600);
+        setTimeout(stripControls, 1500);
       } else if (c.entity && this._hass?.states[c.entity]?.attributes?.entity_picture) {
         const img = document.createElement("img");
         img.src = this._hass.states[c.entity].attributes.entity_picture;
@@ -3657,7 +3674,7 @@
           }
           .card.alert { border-color: rgba(239,68,68,.85); animation: fwx-alert-ring 1.5s infinite; }
           .stage { position: relative; width: 100%; aspect-ratio: ${ratio}; background: #0B0C0E; overflow: hidden; }
-          .slot { position: absolute; inset: 0; width: 100%; height: 100%; }
+          .slot { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
           .top-bar {
             position: absolute; top: 10px; left: 10px; right: 10px; z-index: 4;
             display: flex; align-items: center; justify-content: space-between; gap: 8px; pointer-events: none;
