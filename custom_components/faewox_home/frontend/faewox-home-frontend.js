@@ -1081,15 +1081,16 @@
     }
 
     getCardSize() {
-      return 2;
+      return this._config?.compact ? 1 : 2;
     }
 
     getGridOptions() {
+      const cmp = Boolean(this._config?.compact);
       return {
         columns: 3,
         min_columns: 2,
-        rows: 2,
-        min_rows: 2,
+        rows: cmp ? 1 : 2,
+        min_rows: 1,
       };
     }
 
@@ -1367,12 +1368,9 @@
       this.shadowRoot.innerHTML = `
         <style>
           :host { display: block; height: 100%; }
-          @keyframes faewox-drum-spin {
-            0% { transform: rotate(0deg) scale(1); }
-            25% { transform: rotate(90deg) scale(1.04); }
-            50% { transform: rotate(180deg) scale(1); }
-            75% { transform: rotate(270deg) scale(1.04); }
-            100% { transform: rotate(360deg) scale(1); }
+          @keyframes faewox-drum-only {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
           }
           @keyframes faewox-pulse {
             0%, 100% { transform: scale(1); opacity: 1; }
@@ -1385,17 +1383,18 @@
           .tile {
             position: relative; height: 100%; box-sizing: border-box;
             user-select: none; -webkit-user-select: none; cursor: pointer;
-            background: ${bgCol}; border: 1.5px solid ${borderCol}; border-radius: ${cmp ? "14px" : "17px"};
-            padding: ${cmp ? "7px 4px" : "10px 6px"}; display: flex; flex-direction: column; align-items: center; justify-content: center;
-            gap: ${cmp ? "2px" : "4px"}; text-align: center; min-height: ${cmp ? "64px" : "82px"}; transition: transform .12s, border-color .2s, background .2s;
+            background: ${bgCol}; border: 1.5px solid ${borderCol}; border-radius: ${cmp ? "13px" : "17px"};
+            padding: ${cmp ? "4px 4px" : "10px 6px"}; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: ${cmp ? "1px" : "4px"}; text-align: center; min-height: ${cmp ? "52px" : "82px"}; transition: transform .12s, border-color .2s, background .2s;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
           }
-          ${cmp ? `.ic{width:24px!important;height:24px!important;} .nm{font-size:11px!important;} .st{font-size:10px!important;}` : ""}
+          ${cmp ? `.ic{width:20px!important;height:20px!important;} .nm{font-size:10.5px!important;line-height:1.15;} .st{font-size:9.5px!important;line-height:1.1;}` : ""}
           .tile:hover { border-color: rgba(255,255,255,0.22); }
           .tile:active { transform: scale(.96); }
           .bdg {
-            position: absolute; top: 7px; right: 7px; font-size: 10px; font-weight: 700;
-            padding: 2px 6px; border-radius: 99px; background: rgba(255,255,255,.08); color: #B3B7BE;
+            position: absolute; top: 5px; right: 5px; font-size: 9px; font-weight: 700;
+            padding: 2px 5px; border-radius: 99px; background: rgba(255,255,255,.08); color: #B3B7BE;
+            max-width: calc(100% - 10px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
           }
           .bdg-ic {
             position: absolute; top: 7px; right: 7px; width: 22px; height: 22px; border-radius: 50%;
@@ -1411,9 +1410,14 @@
           .ic {
             width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
             filter: ${active ? "none" : "grayscale(1) opacity(0.55)"}; transition: filter .2s;
-            ${spin ? "animation: faewox-drum-spin 1.8s linear infinite;" : active && mode === "light" ? "animation: faewox-glow-breathe 3.2s ease-in-out infinite;" : ""}
+            ${!spin && active && mode === "light" ? "animation: faewox-glow-breathe 3.2s ease-in-out infinite;" : ""}
           }
           .ic svg { width: 100%; height: 100%; display: block; }
+          ${
+            spin
+              ? `.ic svg > path:last-of-type { transform-box: view-box; transform-origin: 24px 28.5px; animation: faewox-drum-only 1.25s linear infinite; }`
+              : ""
+          }
           .nm { font-size: 13px; font-weight: 600; color: ${active ? "#ECEDEE" : "#9AA0A6"}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
           .st { font-size: 11.5px; font-weight: 500; color: ${active ? "rgba(255,255,255,.82)" : "#686E78"}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
         </style>
