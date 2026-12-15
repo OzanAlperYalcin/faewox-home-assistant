@@ -4451,7 +4451,7 @@
   // =========================================================================
   // 10. Landscape Phone Kiosk Deck + Built-in Header/Sidebar Hider (`custom:faewox-kiosk-card`)
   // =========================================================================
-  function applyFaewoxKioskChrome(hideHeader, hideSidebar, tightPadding = false) {
+  function applyFaewoxKioskChrome(hideHeader, hideSidebar, tightPadding = false, centerVertically = false) {
     try {
       const sp = new URLSearchParams(window.location.search);
       const isEdit = sp.get("edit") === "1" || sp.get("kiosk") === "0";
@@ -4460,6 +4460,8 @@
       const drawer = main?.shadowRoot?.querySelector("ha-drawer");
       const panel = drawer?.querySelector("partial-panel-resolver")?.querySelector("ha-panel-lovelace");
       const huiRoot = panel?.shadowRoot?.querySelector("hui-root");
+      const huiView = huiRoot?.shadowRoot?.querySelector("hui-view");
+      const secView = huiView?.querySelector("hui-sections-view") || huiView?.shadowRoot?.querySelector("hui-sections-view");
 
       const setStyle = (root, id, css) => {
         if (!root) return;
@@ -4476,9 +4478,10 @@
         if (st.textContent !== css) st.textContent = css;
       };
 
-      if (isEdit || (!hideHeader && !hideSidebar && !tightPadding)) {
+      if (isEdit || (!hideHeader && !hideSidebar && !tightPadding && !centerVertically)) {
         setStyle(huiRoot?.shadowRoot, "faewox-kiosk-hdr", "");
         setStyle(drawer?.shadowRoot, "faewox-kiosk-sbr", "");
+        setStyle(secView?.shadowRoot, "faewox-kiosk-sec", "");
         return;
       }
 
@@ -4506,6 +4509,20 @@
              .mdc-drawer-app-content { margin-left: 0 !important; padding-left: 0 !important; }`
           : ""
       );
+
+      const secCss = [
+        centerVertically
+          ? `.container { align-items: center !important; align-content: center !important; min-height: calc(100dvh - 12px) !important; }
+             .section { align-self: center !important; }`
+          : "",
+        tightPadding
+          ? `.container { padding: 4px !important; gap: 10px !important; }`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      setStyle(secView?.shadowRoot, "faewox-kiosk-sec", secCss);
     } catch (_) {}
   }
 
@@ -4526,7 +4543,7 @@
     }
 
     static getStubConfig() {
-      return { hide_header: true, hide_sidebar: true, mobile_only: false, tight_padding: true };
+      return { hide_header: true, hide_sidebar: true, center_vertically: true, mobile_only: false, tight_padding: true };
     }
 
     setConfig(c) {
@@ -4551,7 +4568,7 @@
 
     disconnectedCallback() {
       clearInterval(this._t);
-      applyFaewoxKioskChrome(false, false, false);
+      applyFaewoxKioskChrome(false, false, false, false);
     }
 
     getCardSize() {
@@ -4569,10 +4586,10 @@
     _apply() {
       const c = this._config || {};
       if (c.mobile_only && window.innerWidth > 960) {
-        applyFaewoxKioskChrome(false, false, false);
+        applyFaewoxKioskChrome(false, false, false, false);
         return;
       }
-      applyFaewoxKioskChrome(c.hide_header !== false, c.hide_sidebar !== false, c.tight_padding !== false);
+      applyFaewoxKioskChrome(c.hide_header !== false, c.hide_sidebar !== false, c.tight_padding !== false, Boolean(c.center_vertically));
     }
 
     _render() {
@@ -4588,6 +4605,7 @@
       const flags = [
         c.hide_header !== false ? (en ? "Header Hidden" : "Üst Bar Gizli") : null,
         c.hide_sidebar !== false ? (en ? "Sidebar Hidden" : "Sol Menü Gizli") : null,
+        c.center_vertically ? (en ? "Centered" : "Dikey Ortala") : null,
         c.mobile_only ? (en ? "Mobile Only" : "Sadece Mobil") : null,
       ]
         .filter(Boolean)
@@ -4605,8 +4623,9 @@
     [
       { key: "hide_header", label: "HA Üst Başlığı ('Evim') Gizle", label_en: "Hide HA Top Header", kind: "bool", def: true },
       { key: "hide_sidebar", label: "HA Sol Menüyü Gizle", label_en: "Hide HA Sidebar", kind: "bool", def: true },
-      { key: "mobile_only", label: "Sadece Mobil / Küçük Ekranda Gizle (<= 960px)", label_en: "Mobile / Small Screen Only (<= 960px)", kind: "bool", def: false },
+      { key: "center_vertically", label: "Bölümleri Dikey Ortala (Sağ/Sol Dengele)", label_en: "Center Sections Vertically", kind: "bool", def: true },
       { key: "tight_padding", label: "Kenar Boşluklarını Daralt (Kiosk Ekran Dolumu)", label_en: "Tighten View Margins (More Screen Space)", kind: "bool", def: true },
+      { key: "mobile_only", label: "Sadece Mobil / Küçük Ekranda Uygula (<= 960px)", label_en: "Mobile / Small Screen Only (<= 960px)", kind: "bool", def: false },
     ],
     FaewoxKioskModeCard.getStubConfig()
   );
