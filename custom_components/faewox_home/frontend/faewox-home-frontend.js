@@ -1362,6 +1362,7 @@
       }
 
       const svg = resolveSvg(cfg.icon || "faewox:lightbulb");
+      const cmp = Boolean(cfg.compact);
 
       this.shadowRoot.innerHTML = `
         <style>
@@ -1384,11 +1385,12 @@
           .tile {
             position: relative; height: 100%; box-sizing: border-box;
             user-select: none; -webkit-user-select: none; cursor: pointer;
-            background: ${bgCol}; border: 1.5px solid ${borderCol}; border-radius: 17px;
-            padding: 10px 6px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-            gap: 4px; text-align: center; min-height: 82px; transition: transform .12s, border-color .2s, background .2s;
+            background: ${bgCol}; border: 1.5px solid ${borderCol}; border-radius: ${cmp ? "14px" : "17px"};
+            padding: ${cmp ? "7px 4px" : "10px 6px"}; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: ${cmp ? "2px" : "4px"}; text-align: center; min-height: ${cmp ? "64px" : "82px"}; transition: transform .12s, border-color .2s, background .2s;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
           }
+          ${cmp ? `.ic{width:24px!important;height:24px!important;} .nm{font-size:11px!important;} .st{font-size:10px!important;}` : ""}
           .tile:hover { border-color: rgba(255,255,255,0.22); }
           .tile:active { transform: scale(.96); }
           .bdg {
@@ -1559,6 +1561,7 @@
                   <input id="icon" type="text" value="${c.icon || "faewox:lightbulb"}" placeholder="faewox:ceiling-light" />
                 </div>
               </label>
+              <label class="chk"><input id="compact" type="checkbox" ${c.compact ? "checked" : ""} /> ${en ? "Compact Mode (Mobile / Kiosk)" : "Kompakt Görünüm (Mobil / Kiosk)"}</label>
             </div>
           </details>
 
@@ -1710,6 +1713,8 @@
       if (acp) acp.onchange = (e) => this._emit({ accent_color: e.target.value });
       const bcp = this.shadowRoot.getElementById("badge_color_pick");
       if (bcp) bcp.onchange = (e) => this._emit({ badge_color: e.target.value });
+      const cmpEl = this.shadowRoot.getElementById("compact");
+      if (cmpEl) cmpEl.onchange = (e) => this._emit({ compact: e.target.checked });
       ["icon", "secondary_icon", "badge_icon"].forEach((k) => {
         const el = this.shadowRoot.getElementById(k);
         if (el) attachIconPicker(this.shadowRoot, el, (val) => this._emit({ [k]: val }));
@@ -1849,6 +1854,70 @@
       const activeBtnTxt = cfg.active_button_label || (en ? "Heat Active" : "Isıtma Aktif");
       const showDialStatus = cfg.show_dial_status !== false;
       const showPresets = cfg.show_presets !== false;
+      const cmp = Boolean(cfg.compact);
+
+      if (cmp) {
+        this.shadowRoot.innerHTML = `
+          <style>
+            :host { display: block; }
+            .card {
+              background: ${bgGrad}; border: 1px solid ${borderCol}; border-radius: 18px; padding: 11px 13px;
+              font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+              color: #ECEDEE; display: flex; flex-direction: column; gap: 8px;
+            }
+            .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+            .l { display: flex; align-items: center; gap: 9px; min-width: 0; cursor: pointer; }
+            .icb { width: 34px; height: 34px; border-radius: 11px; background: ${on ? col + "24" : "rgba(56,189,248,0.14)"}; border: 1px solid ${on ? col + "55" : "rgba(125,211,252,0.35)"}; display: grid; place-items: center; color: ${col}; flex: none; }
+            .lbl { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: ${col}; font-weight: 700; }
+            .nm { font-size: 13px; font-weight: 800; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            .pwr { height: 26px; padding: 0 10px; border-radius: 99px; border: 1px solid ${col}66; background: ${col}20; color: ${col}; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; flex: none; }
+            .bot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+            .temps { display: flex; align-items: baseline; gap: 7px; cursor: pointer; }
+            .tgt { font-size: 24px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+            .cur { font-size: 11.5px; color: #9AA0A6; }
+            .btns { display: flex; gap: 6px; }
+            .btn { width: 34px; height: 30px; border-radius: 9px; border: 1px solid rgba(255,255,255,.10); background: #1B1D22; color: #ECEDEE; font-size: 16px; font-weight: 700; cursor: pointer; display: grid; place-items: center; }
+          </style>
+          <div class="card">
+            <div class="top">
+              <div class="l" id="dial">
+                <div class="icb">${customIc ? `<span style="width:18px;height:18px;display:block">${customIc}</span>` : `<ha-icon icon="${cfg.icon || (on ? "mdi:fire" : "mdi:snowflake")}" style="--mdc-icon-size:18px"></ha-icon>`}</div>
+                <div style="min-width:0">
+                  <div class="lbl">${name}</div>
+                  <div class="nm">${!on ? (en ? "Off" : "Kapalı") : heating ? (en ? "Heating" : "Isıtılıyor") : standbyTxt}</div>
+                </div>
+              </div>
+              <button class="pwr" id="pwr">${on ? activeBtnTxt : en ? "Off" : "Kapalı"}</button>
+            </div>
+            <div class="bot">
+              <div class="temps" id="temps">
+                <span class="tgt">${tgtT.toFixed(1).replace(".", ",")}°</span>
+                <span class="cur">${en ? "Room" : "Oda"} ${curT != null ? curT.toFixed(1).replace(".", ",") + "°C" : "—"}</span>
+              </div>
+              <div class="btns">
+                <button class="btn" id="dec">−</button>
+                <button class="btn" id="inc">+</button>
+              </div>
+            </div>
+          </div>
+        `;
+        const openDetails = () => {
+          if (cfg.entity) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: cfg.entity } }));
+        };
+        this.shadowRoot.getElementById("dial").onclick = openDetails;
+        this.shadowRoot.getElementById("temps").onclick = openDetails;
+        const setT = (val) => {
+          if (!this._hass || !cfg.entity) return;
+          this._hass.callService("climate", "set_temperature", { entity_id: cfg.entity, temperature: Math.max(minT, Math.min(maxT, +val.toFixed(1))) });
+        };
+        this.shadowRoot.getElementById("dec").onclick = () => setT(tgtT - step);
+        this.shadowRoot.getElementById("inc").onclick = () => setT(tgtT + step);
+        this.shadowRoot.getElementById("pwr").onclick = () => {
+          if (!this._hass || !cfg.entity) return;
+          this._hass.callService("climate", "set_hvac_mode", { entity_id: cfg.entity, hvac_mode: on ? "off" : "heat" });
+        };
+        return;
+      }
       this.shadowRoot.innerHTML = `
         <style>
           :host { display: block; }
@@ -2052,41 +2121,42 @@
           .join("")}</div>`;
       }
 
+      const cmp = Boolean(cfg.compact);
       this.shadowRoot.innerHTML = `
         <style>
           :host { display: block; }
           .card {
             background: linear-gradient(155deg, ${col}20 0%, #131417 55%);
             border: 1px solid ${col}55;
-            border-radius: 22px; padding: 16px 18px; cursor: pointer;
+            border-radius: ${cmp ? "18px" : "22px"}; padding: ${cmp ? "11px 13px" : "16px 18px"}; cursor: pointer;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
             color: #ECEDEE;
           }
-          .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-          .l { display: flex; align-items: center; gap: 12px; }
+          .top { display: flex; align-items: ${cmp ? "center" : "flex-start"}; justify-content: space-between; gap: 10px; }
+          .l { display: flex; align-items: center; gap: ${cmp ? "9px" : "12px"}; }
           .bolt {
-            width: 44px; height: 44px; border-radius: 14px; background: ${col}2e;
+            width: ${cmp ? "34px" : "44px"}; height: ${cmp ? "34px" : "44px"}; border-radius: ${cmp ? "11px" : "14px"}; background: ${col}2e;
             border: 1px solid ${col}66; display: grid; place-items: center;
-            color: ${col}; font-size: 22px; flex: none;
+            color: ${col}; font-size: ${cmp ? "18px" : "22px"}; flex: none;
           }
-          .bolt svg { width: 22px; height: 22px; display: block; }
-          .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: ${col}; font-weight: 700; }
-          .w { font-size: 30px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; margin-top: 2px; }
+          .bolt svg { width: ${cmp ? "18px" : "22px"}; height: ${cmp ? "18px" : "22px"}; display: block; }
+          .lbl { font-size: ${cmp ? "10px" : "11px"}; text-transform: uppercase; letter-spacing: .07em; color: ${col}; font-weight: 700; }
+          .w { font-size: ${cmp ? "22px" : "30px"}; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; margin-top: 2px; }
           .r { text-align: right; }
-          .cost { font-size: 20px; font-weight: 800; color: ${col}; line-height: 1.1; }
-          .kwh { font-size: 12px; color: #9AA0A6; margin-top: 3px; }
-          .load-bar { height: 8px; border-radius: 99px; background: rgba(255,255,255,.07); overflow: hidden; margin: 14px 0 10px; }
+          .cost { font-size: ${cmp ? "16px" : "20px"}; font-weight: 800; color: ${col}; line-height: 1.1; }
+          .kwh { font-size: ${cmp ? "11px" : "12px"}; color: #9AA0A6; margin-top: 2px; }
+          .load-bar { height: ${cmp ? "5px" : "8px"}; border-radius: 99px; background: rgba(255,255,255,.07); overflow: hidden; margin: ${cmp ? "9px 0 0" : "14px 0 10px"}; }
           .load-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, ${col}, #FDE047); width: ${loadPct}%; transition: width .35s ease; }
-          .cats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+          .cats { display: ${cmp ? "none" : "flex"}; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
           .cat { font-size: 11.5px; padding: 3px 9px; border-radius: 8px; background: rgba(255,255,255,.05); color: #D8DCE2; }
           .cat b { color: ${col}; }
-          .chart { display: flex; align-items: flex-end; gap: 6px; height: 52px; margin: 10px 0 8px; padding: 6px 8px; border-radius: 12px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.05); }
+          .chart { display: flex; align-items: flex-end; gap: 6px; height: ${cmp ? "40px" : "52px"}; margin: 10px 0 8px; padding: 6px 8px; border-radius: 12px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.05); }
           .cbar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; }
           .btrack { flex: 1; width: 100%; max-width: 24px; display: flex; align-items: flex-end; background: rgba(255,255,255,.05); border-radius: 5px; overflow: hidden; }
           .bfill { width: 100%; border-radius: 5px; background: ${col}77; transition: height .3s ease; }
           .bfill.now { background: linear-gradient(180deg, #FDE047, ${col}); }
           .blbl { font-size: 9.5px; color: #8B919A; font-weight: 600; }
-          .epdk { display: flex; justify-content: space-between; font-size: 11px; color: #8B919A; border-top: 1px solid rgba(255,255,255,.06); padding-top: 8px; }
+          .epdk { display: ${cmp ? "none" : "flex"}; justify-content: space-between; font-size: 11px; color: #8B919A; border-top: 1px solid rgba(255,255,255,.06); padding-top: 8px; }
         </style>
         <div class="card" id="card">
           <div class="top">
@@ -2207,6 +2277,7 @@
       }
       const stateTr = parts.join(" · ") || "—";
       const col = cfg.accent_color || "#E2E8F0";
+      const cmp = Boolean(cfg.compact);
 
       this.shadowRoot.innerHTML = `
         <style>
@@ -2214,12 +2285,12 @@
           .card {
             background: linear-gradient(155deg, ${col}16 0%, #131417 55%);
             border: 1px solid ${col}44;
-            border-radius: 22px; padding: 15px 17px;
+            border-radius: ${cmp ? "18px" : "22px"}; padding: ${cmp ? "10px 12px" : "15px 17px"};
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
-            color: #ECEDEE; display: flex; align-items: center; gap: 15px;
+            color: #ECEDEE; display: flex; align-items: center; gap: ${cmp ? "11px" : "15px"};
           }
           .win {
-            width: 62px; height: 74px; border-radius: 12px; border: 2px solid ${col}55;
+            width: ${cmp ? "44px" : "62px"}; height: ${cmp ? "54px" : "74px"}; border-radius: ${cmp ? "9px" : "12px"}; border: 2px solid ${col}55;
             background: linear-gradient(180deg, #1b365d 0%, #3d72a4 58%, #e2a76f 100%);
             position: relative; overflow: hidden; flex: none; cursor: pointer;
             box-shadow: inset 0 0 12px rgba(0,0,0,.35);
@@ -2236,13 +2307,13 @@
           }
           .info { flex: 1; min-width: 0; }
           .hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-          .nm { font-size: 14px; font-weight: 700; }
+          .nm { font-size: ${cmp ? "13px" : "14px"}; font-weight: 700; }
           .rev { font-size: 10px; padding: 2px 7px; border-radius: 99px; background: ${col}1f; color: ${col}; font-weight: 600; }
-          .st { font-size: 12px; color: #9AA0A6; margin: 3px 0 11px; }
-          .btns { display: grid; grid-template-columns: 1fr 42px 1fr; gap: 7px; }
+          .st { font-size: ${cmp ? "11px" : "12px"}; color: #9AA0A6; margin: ${cmp ? "2px 0 7px" : "3px 0 11px"}; }
+          .btns { display: grid; grid-template-columns: 1fr ${cmp ? "34px" : "42px"} 1fr; gap: ${cmp ? "5px" : "7px"}; }
           .btn {
-            height: 34px; border-radius: 10px; border: 1px solid rgba(255,255,255,.1);
-            background: #1B1D22; color: #ECEDEE; font-size: 12.5px; font-weight: 600; cursor: pointer;
+            height: ${cmp ? "28px" : "34px"}; border-radius: ${cmp ? "8px" : "10px"}; border: 1px solid rgba(255,255,255,.1);
+            background: #1B1D22; color: #ECEDEE; font-size: ${cmp ? "11.5px" : "12.5px"}; font-weight: 600; cursor: pointer;
             display: inline-flex; align-items: center; justify-content: center; gap: 4px;
           }
           .btn:hover { background: #272A2F; border-color: ${col}66; }
@@ -2339,6 +2410,7 @@
                 </div>
               </label>
               <label class="chk"><input id="invert_position" type="checkbox" ${c.invert_position ? "checked" : ""} /> ${en ? "Invert Position (Reverse)" : "Yönü Ters Çevir (Reverse)"}</label>
+              <label class="chk"><input id="compact" type="checkbox" ${c.compact ? "checked" : ""} /> ${en ? "Compact Mode (Mobile / Kiosk)" : "Kompakt Görünüm (Mobil / Kiosk)"}</label>
             </div>
           </details>
           <details class="acc" open>
@@ -2359,7 +2431,10 @@
       this.shadowRoot.getElementById("name").onchange = (e) => this._emit({ name: e.target.value });
       this.shadowRoot.getElementById("accent_color").onchange = (e) => this._emit({ accent_color: e.target.value });
       this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      const scCmp = this.shadowRoot.getElementById("compact");
+      if (scCmp) scCmp.onchange = (e) => this._emit({ compact: e.target.checked });
       this.shadowRoot.getElementById("invert_position").onchange = (e) => this._emit({ invert_position: e.target.checked });
+      this.shadowRoot.getElementById("compact").onchange = (e) => this._emit({ compact: e.target.checked });
       bindChipSelector(this.shadowRoot, "cstate", () => selStates, (next) => this._emit({ display_states: next }));
     }
   }
@@ -2874,12 +2949,13 @@
       }
 
       const mood = c.accent_color || this._optionColor(cur, true, liveHex, cache);
-      const key = `${cur}|${mood}|${this._open}|${opts.join(",")}|${c.name}|${c.icon}|${c.accent_color}`;
+      const key = `${cur}|${mood}|${this._open}|${opts.join(",")}|${c.name}|${c.icon}|${c.accent_color}|${Boolean(c.compact)}`;
       if (!force && (key === this._lastKey || this._open)) return;
       this._lastKey = key;
 
       const name = c.name || st?.attributes?.friendly_name || "Seçim";
       const svg = resolveSvg(c.icon || "faewox:palette");
+      const cmp = Boolean(c.compact);
 
       this.shadowRoot.innerHTML = `
         <style>
@@ -2887,22 +2963,22 @@
           .card {
             position: relative;
             background: linear-gradient(155deg, ${mood}28 0%, #131417 58%);
-            border: 1px solid ${mood}66; border-radius: 20px; padding: 12px 15px;
-            display: flex; align-items: center; gap: 12px; transition: border-color .14s ease, background .14s ease;
+            border: 1px solid ${mood}66; border-radius: ${cmp ? "16px" : "20px"}; padding: ${cmp ? "8px 11px" : "12px 15px"};
+            display: flex; align-items: center; gap: ${cmp ? "9px" : "12px"}; transition: border-color .14s ease, background .14s ease;
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
             color: #ECEDEE;
           }
           .ic {
-            width: 42px; height: 42px; border-radius: 13px; background: ${mood}28;
+            width: ${cmp ? "34px" : "42px"}; height: ${cmp ? "34px" : "42px"}; border-radius: ${cmp ? "10px" : "13px"}; background: ${mood}28;
             border: 1px solid ${mood}66; display: grid; place-items: center; flex: none;
             transition: background .14s ease, border-color .14s ease;
           }
-          .ic svg { width: 22px; height: 22px; display: block; }
-          .mid { flex: 1; min-width: 0; display: grid; gap: 4px; position: relative; }
-          .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: ${mood}; font-weight: 700; transition: color .14s ease; }
+          .ic svg { width: ${cmp ? "18px" : "22px"}; height: ${cmp ? "18px" : "22px"}; display: block; }
+          .mid { flex: 1; min-width: 0; display: grid; gap: ${cmp ? "2px" : "4px"}; position: relative; }
+          .lbl { font-size: ${cmp ? "9.5px" : "11px"}; text-transform: uppercase; letter-spacing: .06em; color: ${mood}; font-weight: 700; transition: color .14s ease; }
           .trig {
-            width: 100%; height: 36px; border-radius: 11px; border: 1px solid ${this._open ? mood : "rgba(255,255,255,.11)"};
-            background: #18191D; color: #ECEDEE; font-size: 13.5px; font-weight: 600; padding: 0 11px;
+            width: 100%; height: ${cmp ? "30px" : "36px"}; border-radius: ${cmp ? "9px" : "11px"}; border: 1px solid ${this._open ? mood : "rgba(255,255,255,.11)"};
+            background: #18191D; color: #ECEDEE; font-size: ${cmp ? "12.5px" : "13.5px"}; font-weight: 600; padding: 0 10px;
             display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer;
             transition: border-color .14s ease, background .14s ease; text-align: left;
           }
@@ -3038,6 +3114,7 @@
       { key: "show_last_run", label: "Son Aktif Olma Zamanını Göster", label_en: "Show Last Active Time", kind: "bool", def: true },
       { key: "show_dial_status", label: "Kadran İçi Durum Yazısını Göster (Hazır / Isıtılıyor)", label_en: "Show Dial Status Label (Ready / Heating)", kind: "bool", def: true },
       { key: "show_presets", label: "Eko / Konfor Butonlarını Göster", label_en: "Show Eco / Comfort Buttons", kind: "bool", def: true },
+      { key: "compact", label: "Kompakt Görünüm (Mobil / Kiosk)", label_en: "Compact Mode (Mobile / Kiosk)", kind: "bool", def: false },
       { key: "icon", label: "Özel İkon (boş = otomatik)", label_en: "Custom Icon (empty = auto)", kind: "icon", ph: "mdi:fire" },
       { key: "accent_color", label: "Özel Renk (boş = sıcaklığa göre)", label_en: "Custom Color (empty = by temp)", kind: "color", ph: "#F97316" },
     ],
@@ -3051,6 +3128,7 @@
       { key: "cost_entity", label: "Günlük Maliyet Sensörü (₺)", label_en: "Daily Cost Sensor", domain: ["sensor"] },
       { key: "max_w", label: "Maksimum Güç Ölçeği (W)", label_en: "Max Power Scale (W)", type: "number", def: 2500 },
       { key: "show_chart", label: "7 Günlük Mini Grafiği Göster", label_en: "Show 7-Day Mini Chart", kind: "bool", def: false },
+      { key: "compact", label: "Kompakt Görünüm (Mobil / Kiosk)", label_en: "Compact Mode (Mobile / Kiosk)", kind: "bool", def: false },
       { key: "icon", label: "İkon (boş = ⚡)", label_en: "Icon (empty = ⚡)", kind: "icon", ph: "faewox:lightning-bolt" },
       { key: "accent_color", label: "Kart Rengi", label_en: "Card Color", kind: "color", ph: "#F59E0B" },
     ],
@@ -3157,6 +3235,8 @@
         if (el) el.onchange = (e) => this._emit({ [k]: e.target.value });
       });
       this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      const scCmp = this.shadowRoot.getElementById("compact");
+      if (scCmp) scCmp.onchange = (e) => this._emit({ compact: e.target.checked });
       attachIconPicker(this.shadowRoot, this.shadowRoot.getElementById("icon"), (val) => this._emit({ icon: val }));
       this.shadowRoot.querySelectorAll("[data-ring]").forEach((el) => {
         el.onchange = (e) => {
@@ -3258,6 +3338,8 @@
         this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
       });
       this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      const scCmp = this.shadowRoot.getElementById("compact");
+      if (scCmp) scCmp.onchange = (e) => this._emit({ compact: e.target.checked });
       bindChipSelector(this.shadowRoot, "pstate", () => selStates, (next) => this._emit({ display_states: next }));
       this.shadowRoot.querySelectorAll("[data-b]").forEach((el) => {
         el.onchange = (e) => {
@@ -3328,6 +3410,7 @@
                   <input id="accent_color" type="text" value="${c.accent_color || ""}" placeholder="${en ? "Auto" : "Otomatik"}" />
                 </div>
               </label>
+              <label class="chk"><input id="compact" type="checkbox" ${c.compact ? "checked" : ""} /> ${en ? "Compact Mode (Mobile / Kiosk)" : "Kompakt Görünüm (Mobil / Kiosk)"}</label>
             </div>
           </details>
           <details class="acc" open>
@@ -3348,6 +3431,8 @@
         this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
       });
       this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      const scCmp = this.shadowRoot.getElementById("compact");
+      if (scCmp) scCmp.onchange = (e) => this._emit({ compact: e.target.checked });
       attachIconPicker(this.shadowRoot, this.shadowRoot.getElementById("icon"), (val) => this._emit({ icon: val }));
       this.shadowRoot.getElementById("add_light").onchange = (e) => {
         const val = e.target.value;
@@ -3536,6 +3621,8 @@
       this.shadowRoot.getElementById("mobile_only").onchange = (e) => this._emit({ mobile_only: e.target.checked });
       this.shadowRoot.getElementById("accent_color").onchange = (e) => this._emit({ accent_color: e.target.value });
       this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      const scCmp = this.shadowRoot.getElementById("compact");
+      if (scCmp) scCmp.onchange = (e) => this._emit({ compact: e.target.checked });
       this.shadowRoot.querySelectorAll("[data-tab]").forEach((el) => {
         el.onchange = (e) => {
           const idx = Number(el.dataset.tab);
@@ -4082,6 +4169,8 @@
         this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
       });
       this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      const scCmp = this.shadowRoot.getElementById("compact");
+      if (scCmp) scCmp.onchange = (e) => this._emit({ compact: e.target.checked });
       ["muted", "auto_privacy", "auto_hide_controls", "show_clock", "click_lightbox"].forEach((k) => {
         this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.checked });
       });
@@ -4348,6 +4437,8 @@
         this.shadowRoot.getElementById(k).onchange = (e) => this._emit({ [k]: e.target.value });
       });
       this.shadowRoot.getElementById("accent_color_pick").onchange = (e) => this._emit({ accent_color: e.target.value });
+      const scCmp = this.shadowRoot.getElementById("compact");
+      if (scCmp) scCmp.onchange = (e) => this._emit({ compact: e.target.checked });
       attachIconPicker(this.shadowRoot, this.shadowRoot.getElementById("icon"), (val) => this._emit({ icon: val }));
     }
   }
@@ -4355,7 +4446,7 @@
   // =========================================================================
   // 10. Landscape Phone Kiosk Deck + Built-in Header/Sidebar Hider (`custom:faewox-kiosk-card`)
   // =========================================================================
-  function applyFaewoxKioskChrome(hideHeader, hideSidebar) {
+  function applyFaewoxKioskChrome(hideHeader, hideSidebar, tightPadding = false) {
     try {
       const sp = new URLSearchParams(window.location.search);
       const isEdit = sp.get("edit") === "1" || sp.get("kiosk") === "0";
@@ -4380,21 +4471,27 @@
         if (st.textContent !== css) st.textContent = css;
       };
 
-      if (isEdit || (!hideHeader && !hideSidebar)) {
+      if (isEdit || (!hideHeader && !hideSidebar && !tightPadding)) {
         setStyle(huiRoot?.shadowRoot, "faewox-kiosk-hdr", "");
         setStyle(drawer?.shadowRoot, "faewox-kiosk-sbr", "");
         return;
       }
 
-      setStyle(
-        huiRoot?.shadowRoot,
-        "faewox-kiosk-hdr",
+      const hdrCss = [
         hideHeader
           ? `.header { display: none !important; height: 0 !important; }
              #view { min-height: 100dvh !important; padding-top: 0 !important; margin-top: 0 !important; }
              :host { --header-height: 0px !important; }`
-          : ""
-      );
+          : "",
+        tightPadding
+          ? `#view { padding: 6px !important; }
+             hui-sections-view { --ha-view-sections-column-gap: 10px !important; --ha-view-sections-row-gap: 10px !important; }`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      setStyle(huiRoot?.shadowRoot, "faewox-kiosk-hdr", hdrCss);
 
       setStyle(
         drawer?.shadowRoot,
@@ -4406,6 +4503,108 @@
       );
     } catch (_) {}
   }
+
+  // =========================================================================
+  // 10b. Invisible Drop-In Kiosk Header/Sidebar Hider (`custom:faewox-kiosk-mode`)
+  //      Drop into ANY sections view to hide HA header/sidebar only on that view!
+  // =========================================================================
+  class FaewoxKioskModeCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._hass = null;
+    }
+
+    static getConfigElement() {
+      return document.createElement("faewox-kiosk-mode-editor");
+    }
+
+    static getStubConfig() {
+      return { hide_header: true, hide_sidebar: true, mobile_only: false, tight_padding: true };
+    }
+
+    setConfig(c) {
+      this._config = Object.assign(FaewoxKioskModeCard.getStubConfig(), c || {});
+      this._apply();
+      this._render();
+    }
+
+    set hass(h) {
+      this._hass = h;
+      this._apply();
+      this._render();
+    }
+
+    connectedCallback() {
+      this._apply();
+      this._t = setInterval(() => {
+        this._apply();
+        this._render();
+      }, 1000);
+    }
+
+    disconnectedCallback() {
+      clearInterval(this._t);
+      applyFaewoxKioskChrome(false, false, false);
+    }
+
+    getCardSize() {
+      return 0;
+    }
+
+    getGridOptions() {
+      return { columns: 12, rows: 0 };
+    }
+
+    _isEdit() {
+      return new URLSearchParams(window.location.search).get("edit") === "1";
+    }
+
+    _apply() {
+      const c = this._config || {};
+      if (c.mobile_only && window.innerWidth > 960) {
+        applyFaewoxKioskChrome(false, false, false);
+        return;
+      }
+      applyFaewoxKioskChrome(c.hide_header !== false, c.hide_sidebar !== false, c.tight_padding !== false);
+    }
+
+    _render() {
+      const edit = this._isEdit();
+      const en = getLang(this._hass) === "en";
+      if (!edit) {
+        this.style.display = "none";
+        this.shadowRoot.innerHTML = "";
+        return;
+      }
+      this.style.display = "block";
+      const c = this._config || {};
+      const flags = [
+        c.hide_header !== false ? (en ? "Header Hidden" : "Üst Bar Gizli") : null,
+        c.hide_sidebar !== false ? (en ? "Sidebar Hidden" : "Sol Menü Gizli") : null,
+        c.mobile_only ? (en ? "Mobile Only" : "Sadece Mobil") : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      this.shadowRoot.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:14px;background:rgba(222,84,30,.12);border:1px dashed rgba(222,84,30,.55);color:#ECEDEE;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:12px">
+          <span style="display:inline-flex;align-items:center;gap:7px;font-weight:700"><ha-icon icon="mdi:fullscreen" style="--mdc-icon-size:16px;color:#DE541E"></ha-icon>${en ? "Faewox Kiosk Mode" : "Faewox Kiosk Modu"}</span>
+          <span style="color:#9AA0A6;font-size:11px">${flags || (en ? "Inactive" : "Pasif")}</span>
+        </div>
+      `;
+    }
+  }
+
+  const FaewoxKioskModeEditor = makeSimpleEditor(
+    [
+      { key: "hide_header", label: "HA Üst Başlığı ('Evim') Gizle", label_en: "Hide HA Top Header", kind: "bool", def: true },
+      { key: "hide_sidebar", label: "HA Sol Menüyü Gizle", label_en: "Hide HA Sidebar", kind: "bool", def: true },
+      { key: "mobile_only", label: "Sadece Mobil / Küçük Ekranda Gizle (<= 960px)", label_en: "Mobile / Small Screen Only (<= 960px)", kind: "bool", def: false },
+      { key: "tight_padding", label: "Kenar Boşluklarını Daralt (Kiosk Ekran Dolumu)", label_en: "Tighten View Margins (More Screen Space)", kind: "bool", def: true },
+    ],
+    FaewoxKioskModeCard.getStubConfig()
+  );
 
   class FaewoxKioskCard extends HTMLElement {
     constructor() {
@@ -5020,6 +5219,8 @@
   );
 
   // Register all cards & editors
+  if (!customElements.get("faewox-kiosk-mode")) customElements.define("faewox-kiosk-mode", FaewoxKioskModeCard);
+  if (!customElements.get("faewox-kiosk-mode-editor")) customElements.define("faewox-kiosk-mode-editor", FaewoxKioskModeEditor);
   if (!customElements.get("faewox-kiosk-card")) customElements.define("faewox-kiosk-card", FaewoxKioskCard);
   if (!customElements.get("faewox-kiosk-card-editor")) customElements.define("faewox-kiosk-card-editor", FaewoxKioskCardEditor);
   if (!customElements.get("faewox-media-card")) customElements.define("faewox-media-card", FaewoxMediaCard);
@@ -5052,6 +5253,7 @@
     { type: "faewox-mobile-nav-card", name: "Faewox Mobil Alt Menü (Footer)", description: "Mobil uygulama görünümlü cam efektli alt gezinme çubuğu", preview: true },
     { type: "faewox-camera-card", name: "Faewox Akıllı Kamera Kartı", description: "Obsidian WebRTC kamera: Üst Çubuk/Video Üstü, Lightbox, Gizlilik, Snapshot ve Hızlı Işık", preview: true },
     { type: "faewox-media-card", name: "Faewox Akıllı TV & Medya Kartı", description: "Obsidian TV, Ses Sistemi & Medya oynatıcı kartı (kapak görseli, ses, kaynak seçici)", preview: true },
+    { type: "faewox-kiosk-mode", name: "Faewox Kiosk Modu (Üst Bar & Menü Gizleyici)", description: "Görünmez kart: koyduğun sekmede HA üst barını ve sol menüyü gizler (düzenleme modunda otomatik açılır)", preview: true },
     { type: "faewox-kiosk-card", name: "Faewox Yatay Telefon Kiosk Ekranı", description: "Üst barı gizleyen, kaydırmasız tek ekran yatay telefon/masaüstü kiosk paneli", preview: true },
   ].forEach((meta) => {
     if (!window.customCards.some((c) => c.type === meta.type)) window.customCards.push(meta);
