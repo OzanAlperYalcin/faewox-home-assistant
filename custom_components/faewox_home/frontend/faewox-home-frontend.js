@@ -878,12 +878,17 @@
   // Bilingual i18n Engine (TR / EN) + Shared Accordion & Chip Builder Helpers
   // =========================================================================
   function getLang(hass) {
+    const serverLang = hass?.states?.["sensor.faewox_ev_gucu"]?.attributes?.language;
+    if (serverLang === "tr" || serverLang === "en") return serverLang;
     try {
       const saved = localStorage.getItem("faewox_lang");
       if (saved === "tr" || saved === "en") return saved;
     } catch (_) {}
-    const hl = String(hass?.language || "").toLowerCase();
-    return hl.startsWith("en") ? "en" : "tr";
+    if (serverLang === "auto") {
+      const hl = String(hass?.language || "").toLowerCase();
+      return hl.startsWith("en") ? "en" : "tr";
+    }
+    return "tr";
   }
 
   function L(tr, en, hass) {
@@ -1806,22 +1811,20 @@
         ? new Date(lastIso).toLocaleTimeString(en ? "en-GB" : "tr-TR", { hour: "2-digit", minute: "2-digit" })
         : "";
       const lastRel = lastIso ? relTimeTr(lastIso, this._hass) : "";
-      const lastRunStr = lastIso
-        ? heating
-          ? `${en ? "Relay ON · Started" : "Röle Açık · Başladı"}: ${lastClock} · ${lastRel}`
-          : `${en ? "Relay OFF · Stopped" : "Röle Kapalı · Durdu"}: ${lastClock} · ${lastRel}`
-        : "";
+      const lastRunStr =
+        cfg.show_last_run !== false && lastIso
+          ? heating
+            ? `${en ? "Started" : "Başladı"}: ${lastClock} · ${lastRel}`
+            : `${en ? "Last" : "Son"}: ${lastClock} · ${lastRel}`
+          : "";
       const curT = a.current_temperature != null ? Number(a.current_temperature) : null;
       const tgtT = a.temperature != null ? Number(a.temperature) : 22;
       const minT = Number(a.min_temp ?? 15);
       const maxT = Number(a.max_temp ?? 28);
       const step = Number(a.target_temp_step ?? 0.5);
       const pct = Math.max(0, Math.min(1, (tgtT - minT) / Math.max(1, maxT - minT)));
-      // 3 distinct visual palettes:
-      // 1) Firing (relay ON) -> warm fiery orange/red
-      // 2) Standby (thermostat ON, relay OFF) -> calm cool slate (clearly NOT burning!)
-      // 3) Off -> ice blue
-      const col = !on ? "#7DD3FC" : heating ? cfg.accent_color || this._tempColor(tgtT, true) : "#94A3B8";
+      // Warm fiery red/orange whenever thermostat is ON (both heating & standby); ice-blue only when OFF
+      const col = !on ? "#7DD3FC" : cfg.accent_color || this._tempColor(tgtT, true);
       const customIc = cfg.icon ? resolveSvg(cfg.icon) : "";
 
       // 270° circular arc (r=74, circumference=464.96, 270° = 348.72)
@@ -1840,10 +1843,12 @@
       const comfT = Number(cfg.comfort_temp ?? 22);
       const bgGrad = !on
         ? "linear-gradient(155deg, rgba(56,189,248,0.10) 0%, #131417 55%)"
-        : heating
-        ? `linear-gradient(155deg, ${col}28 0%, #131417 58%)`
-        : "linear-gradient(155deg, rgba(148,163,184,0.10) 0%, #131417 55%)";
-      const borderCol = !on ? "rgba(125,211,252,0.22)" : heating ? `${col}77` : "rgba(148,163,184,0.22)";
+        : `linear-gradient(155deg, ${col}${heating ? "28" : "20"} 0%, #131417 56%)`;
+      const borderCol = !on ? "rgba(125,211,252,0.22)" : `${col}${heating ? "77" : "60"}`;
+      const standbyTxt = cfg.standby_label || (en ? "Standby" : "Bekleme Modunda");
+      const activeBtnTxt = cfg.active_button_label || (en ? "Heat Active" : "Isıtma Aktif");
+      const showDialStatus = cfg.show_dial_status !== false;
+      const showPresets = cfg.show_presets !== false;
       this.shadowRoot.innerHTML = `
         <style>
           :host { display: block; }
@@ -1863,20 +1868,20 @@
             font-family: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
             color: #ECEDEE;
           }
-          .hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-          .lhd { display: flex; align-items: center; gap: 12px; }
+          .hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+          .lhd { display: flex; align-items: center; gap: 12px; min-width: 0; }
           .icb {
             width: 44px; height: 44px; border-radius: 14px;
-            background: ${heating ? col + "28" : !on ? "rgba(56,189,248,0.14)" : "rgba(148,163,184,0.12)"};
-            border: 1px solid ${heating ? col + "66" : !on ? "rgba(125,211,252,0.35)" : "rgba(148,163,184,0.28)"};
+            background: ${on ? col + "24" : "rgba(56,189,248,0.14)"};
+            border: 1px solid ${on ? col + "55" : "rgba(125,211,252,0.35)"};
             display: grid; place-items: center; color: ${col}; flex: none;
           }
           .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: ${col}; font-weight: 700; }
-          .nm { font-size: 15px; font-weight: 800; line-height: 1.15; margin-top: 1px; color: ${heating ? "#FFFFFF" : "#D8DCE2"}; }
+          .nm { font-size: 15px; font-weight: 800; line-height: 1.15; margin-top: 1px; color: #FFFFFF; }
           .sub-run { font-size: 11px; color: #9AA0A6; margin-top: 2px; font-variant-numeric: tabular-nums; }
           .pwr {
-            height: 30px; padding: 0 13px; border-radius: 99px; border: 1px solid ${col}66;
-            background: ${col}20; color: ${col}; font-size: 12px; font-weight: 700; cursor: pointer;
+            height: 30px; padding: 0 12px; border-radius: 99px; border: 1px solid ${col}66;
+            background: ${col}20; color: ${col}; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; flex: none;
           }
           .dial { position: relative; width: 170px; height: 150px; margin: 2px auto 6px; cursor: pointer; }
           .dial svg { width: 100%; height: 100%; display: block; }
@@ -1884,7 +1889,7 @@
           .mode-txt { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: ${col}; font-weight: 700; }
           .tgt { font-size: 35px; font-weight: 800; line-height: 1.05; letter-spacing: -1px; font-variant-numeric: tabular-nums; margin-top: 2px; }
           .cur { font-size: 12px; color: #9AA0A6; margin-top: 2px; }
-          .ctrl { display: grid; grid-template-columns: 44px 1fr 1fr 44px; gap: 7px; margin-top: 4px; }
+          .ctrl { display: grid; grid-template-columns: ${showPresets ? "44px 1fr 1fr 44px" : "1fr 1fr"}; gap: 7px; margin-top: 4px; }
           .btn {
             height: 36px; border-radius: 11px; border: 1px solid rgba(255,255,255,.09);
             background: #1B1D22; color: #ECEDEE; font-size: 17px; font-weight: 600; cursor: pointer;
@@ -1897,14 +1902,14 @@
         <div class="card">
           <div class="hd">
             <div class="lhd">
-              <div class="icb">${customIc ? `<span style="width:22px;height:22px;display:block">${customIc}</span>` : `<ha-icon icon="${cfg.icon || (!on ? "mdi:snowflake" : heating ? "mdi:fire" : "mdi:fire-off")}" style="--mdc-icon-size:22px"></ha-icon>`}</div>
+              <div class="icb">${customIc ? `<span style="width:22px;height:22px;display:block">${customIc}</span>` : `<ha-icon icon="${cfg.icon || (on ? "mdi:fire" : "mdi:snowflake")}" style="--mdc-icon-size:22px"></ha-icon>`}</div>
               <div>
                 <div class="lbl">${name}</div>
-                <div class="nm">${!on ? (en ? "Off" : "Kapalı") : heating ? (en ? "Heating · Firing" : "Isıtıyor · Yanıyor") : en ? "Standby · Idle" : "Beklemede · Yanmıyor"}</div>
+                <div class="nm">${!on ? (en ? "Off" : "Kapalı") : heating ? (en ? "Heating" : "Isıtılıyor") : standbyTxt}</div>
                 ${lastRunStr ? `<div class="sub-run">${lastRunStr}</div>` : ""}
               </div>
             </div>
-            <button class="pwr" id="pwr">${on ? (en ? "On" : "Açık") : en ? "Off" : "Kapalı"}</button>
+            <button class="pwr" id="pwr">${on ? activeBtnTxt : en ? "Off" : "Kapalı"}</button>
           </div>
           <div class="dial" id="dial" title="${en ? "Open thermostat details" : "Termostat detaylarını aç"}">
             <svg viewBox="0 0 200 185">
@@ -1915,15 +1920,15 @@
                 stroke-dasharray="${arcLen} 500" stroke-dashoffset="${dashOff.toFixed(1)}" transform="rotate(135 100 100)" style="transition:stroke-dashoffset .3s ease, stroke .2s"/>
             </svg>
             <div class="center">
-              <div class="mode-txt">${!on ? (en ? "Off" : "Kapalı") : heating ? (en ? "Firing" : "Yanıyor") : en ? "Relay Off" : "Röle Kapalı"}</div>
+              ${showDialStatus ? `<div class="mode-txt">${!on ? (en ? "Off" : "Kapalı") : heating ? (en ? "Heating" : "Isıtılıyor") : en ? "Ready" : "Hazır"}</div>` : ""}
               <div class="tgt">${tgtT.toFixed(1).replace(".", ",")}°</div>
               <div class="cur">${en ? "Room" : "Oda"} ${curT != null ? curT.toFixed(1).replace(".", ",") + "°C" : "—"}</div>
             </div>
           </div>
           <div class="ctrl">
             <button class="btn" id="dec">−</button>
-            <button class="btn preset ${on && Math.abs(tgtT - ecoT) < 0.6 ? "on" : ""}" id="eco">${en ? "Eco" : "Eko"} ${ecoT}°</button>
-            <button class="btn preset ${on && Math.abs(tgtT - comfT) < 0.6 ? "on" : ""}" id="comf">${en ? "Comfort" : "Konfor"} ${comfT}°</button>
+            ${showPresets ? `<button class="btn preset ${on && Math.abs(tgtT - ecoT) < 0.6 ? "on" : ""}" id="eco">${en ? "Eco" : "Eko"} ${ecoT}°</button>` : ""}
+            ${showPresets ? `<button class="btn preset ${on && Math.abs(tgtT - comfT) < 0.6 ? "on" : ""}" id="comf">${en ? "Comfort" : "Konfor"} ${comfT}°</button>` : ""}
             <button class="btn" id="inc">+</button>
           </div>
         </div>
@@ -1938,16 +1943,22 @@
       };
       this.shadowRoot.getElementById("dec").onclick = () => setT(tgtT - step);
       this.shadowRoot.getElementById("inc").onclick = () => setT(tgtT + step);
-      this.shadowRoot.getElementById("eco").onclick = () => {
-        if (!this._hass || !cfg.entity) return;
-        this._hass.callService("climate", "set_hvac_mode", { entity_id: cfg.entity, hvac_mode: "heat" });
-        setT(ecoT);
-      };
-      this.shadowRoot.getElementById("comf").onclick = () => {
-        if (!this._hass || !cfg.entity) return;
-        this._hass.callService("climate", "set_hvac_mode", { entity_id: cfg.entity, hvac_mode: "heat" });
-        setT(comfT);
-      };
+      const ecoBtn = this.shadowRoot.getElementById("eco");
+      if (ecoBtn) {
+        ecoBtn.onclick = () => {
+          if (!this._hass || !cfg.entity) return;
+          this._hass.callService("climate", "set_hvac_mode", { entity_id: cfg.entity, hvac_mode: "heat" });
+          setT(ecoT);
+        };
+      }
+      const comfBtn = this.shadowRoot.getElementById("comf");
+      if (comfBtn) {
+        comfBtn.onclick = () => {
+          if (!this._hass || !cfg.entity) return;
+          this._hass.callService("climate", "set_hvac_mode", { entity_id: cfg.entity, hvac_mode: "heat" });
+          setT(comfT);
+        };
+      }
       this.shadowRoot.getElementById("pwr").onclick = () => {
         if (!this._hass || !cfg.entity) return;
         this._hass.callService("climate", "set_hvac_mode", { entity_id: cfg.entity, hvac_mode: on ? "off" : "heat" });
@@ -3022,10 +3033,15 @@
       { key: "name", label: "Başlık", label_en: "Title", def: "Kombi" },
       { key: "eco_temp", label: "Eko Derece (°C)", label_en: "Eco Temp (°C)", type: "number", def: 18 },
       { key: "comfort_temp", label: "Konfor Derece (°C)", label_en: "Comfort Temp (°C)", type: "number", def: 22 },
+      { key: "standby_label", label: "Bekleme Durumu Yazısı (boş = Bekleme Modunda)", label_en: "Standby Label (empty = Standby)" },
+      { key: "active_button_label", label: "Sağ Üst Buton Yazısı (boş = Isıtma Aktif)", label_en: "Top-Right Button Label (empty = Heat Active)" },
+      { key: "show_last_run", label: "Son Aktif Olma Zamanını Göster", label_en: "Show Last Active Time", kind: "bool", def: true },
+      { key: "show_dial_status", label: "Kadran İçi Durum Yazısını Göster (Hazır / Isıtılıyor)", label_en: "Show Dial Status Label (Ready / Heating)", kind: "bool", def: true },
+      { key: "show_presets", label: "Eko / Konfor Butonlarını Göster", label_en: "Show Eco / Comfort Buttons", kind: "bool", def: true },
       { key: "icon", label: "Özel İkon (boş = otomatik)", label_en: "Custom Icon (empty = auto)", kind: "icon", ph: "mdi:fire" },
       { key: "accent_color", label: "Özel Renk (boş = sıcaklığa göre)", label_en: "Custom Color (empty = by temp)", kind: "color", ph: "#F97316" },
     ],
-    { name: "Kombi", eco_temp: 18, comfort_temp: 22 }
+    { name: "Kombi", eco_temp: 18, comfort_temp: 22, show_last_run: true, show_dial_status: true, show_presets: true }
   );
   const FaewoxEnergyGaugeCardEditor = makeSimpleEditor(
     [

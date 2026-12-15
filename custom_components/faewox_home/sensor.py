@@ -186,12 +186,18 @@ class FaewoxHomePowerSensor(SensorEntity):
                 c["name"]: c["power"] for c in snap.get("categories", [])
             },
             "unit_price": snap.get("unit_price"),
+            "language": self._ctx["store"].data.get("language", "tr"),
         }
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass, SIGNAL_ENERGY_UPDATED, self.async_write_ha_state
+            )
+        )
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, SIGNAL_CONFIG_UPDATED, self.async_write_ha_state
             )
         )
 

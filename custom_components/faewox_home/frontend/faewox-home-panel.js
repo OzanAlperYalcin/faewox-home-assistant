@@ -3,7 +3,7 @@
   // Ensure frontend bundle (Clock/Weather + Light Tile + 1,751 colored icons) is always loaded even on cold /faewox-home loads
   if (!window.__FAEWOX_FRONTEND_LOADED && !document.querySelector('script[data-faewox-fe]')) {
     const s = document.createElement("script");
-    s.src = "/faewox_home/faewox-home-frontend.js?v=2.2.2";
+    s.src = "/faewox_home/faewox-home-frontend.js?v=2.2.3";
     s.dataset.faewoxFe = "1";
     s.onload = () => window.dispatchEvent(new CustomEvent("faewox-frontend-ready"));
     document.head.appendChild(s);
@@ -601,12 +601,12 @@
         };
       });
       this.shadowRoot.querySelectorAll("[data-lang]").forEach((b) => {
-        b.onclick = () => {
+        b.onclick = async () => {
           const lang = b.dataset.lang;
           cfg.language = lang;
           if (window.__FAEWOX_SET_LANG) window.__FAEWOX_SET_LANG(lang);
-          this._markDirty();
           this._render();
+          await this._save();
         };
       });
       this.shadowRoot.getElementById("btn-reload").onclick = () => this._load();

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "faewox_home"
-VERSION = "2.2.2"
+VERSION = "2.2.3"
 
 STORAGE_KEY = f"{DOMAIN}.config"
 STORAGE_VERSION = 1
