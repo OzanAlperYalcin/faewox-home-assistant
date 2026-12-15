@@ -3075,6 +3075,11 @@
                       const pickVal = /^#[0-9a-fA-F]{6}$/.test(val) ? val : f.ph || "#DE541E";
                       return `<label class="fld">${lbl}<div class="row"><input type="color" data-cp="${f.key}" value="${pickVal}" /><input type="text" data-k="${f.key}" value="${val}" placeholder="${en ? "Auto" : "Otomatik"}" /></div></label>`;
                     }
+                    if (f.kind === "select") {
+                      return `<label class="fld">${lbl}<select data-k="${f.key}">${(f.options || [])
+                        .map((o) => `<option value="${o.value}" ${val === o.value ? "selected" : ""}>${en && o.label_en ? o.label_en : o.label}</option>`)
+                        .join("")}</select></label>`;
+                    }
                     if (f.kind === "bool") {
                       return `<label class="chk"><input type="checkbox" data-bk="${f.key}" ${Boolean(val) ? "checked" : ""} /> ${lbl}</label>`;
                     }
@@ -4451,7 +4456,7 @@
   // =========================================================================
   // 10. Landscape Phone Kiosk Deck + Built-in Header/Sidebar Hider (`custom:faewox-kiosk-card`)
   // =========================================================================
-  function applyFaewoxKioskChrome(hideHeader, hideSidebar, tightPadding = false, centerVertically = false) {
+  function applyFaewoxKioskChrome(hideHeader, hideSidebar, tightPadding = false, verticalAlign = "top") {
     try {
       const sp = new URLSearchParams(window.location.search);
       const isEdit = sp.get("edit") === "1" || sp.get("kiosk") === "0";
@@ -4462,6 +4467,7 @@
       const huiRoot = panel?.shadowRoot?.querySelector("hui-root");
       const huiView = huiRoot?.shadowRoot?.querySelector("hui-view");
       const secView = huiView?.querySelector("hui-sections-view") || huiView?.shadowRoot?.querySelector("hui-sections-view");
+      const vAlign = verticalAlign === true ? "center" : verticalAlign === "center" || verticalAlign === "bottom" ? verticalAlign : "top";
 
       const setStyle = (root, id, css) => {
         if (!root) return;
@@ -4478,7 +4484,7 @@
         if (st.textContent !== css) st.textContent = css;
       };
 
-      if (isEdit || (!hideHeader && !hideSidebar && !tightPadding && !centerVertically)) {
+      if (isEdit || (!hideHeader && !hideSidebar && !tightPadding && vAlign === "top")) {
         setStyle(huiRoot?.shadowRoot, "faewox-kiosk-hdr", "");
         setStyle(drawer?.shadowRoot, "faewox-kiosk-sbr", "");
         setStyle(secView?.shadowRoot, "faewox-kiosk-sec", "");
@@ -4510,10 +4516,11 @@
           : ""
       );
 
+      const cssAlign = vAlign === "center" ? "center" : vAlign === "bottom" ? "end" : "";
       const secCss = [
-        centerVertically
-          ? `.container { align-items: center !important; align-content: center !important; min-height: calc(100dvh - 12px) !important; }
-             .section { align-self: center !important; }`
+        cssAlign
+          ? `.container { align-items: ${cssAlign} !important; align-content: ${cssAlign} !important; min-height: calc(100dvh - 12px) !important; }
+             .section { align-self: ${cssAlign} !important; }`
           : "",
         tightPadding
           ? `.container { padding: 4px !important; gap: 10px !important; }`
@@ -4543,7 +4550,7 @@
     }
 
     static getStubConfig() {
-      return { hide_header: true, hide_sidebar: true, center_vertically: true, mobile_only: false, tight_padding: true };
+      return { hide_header: true, hide_sidebar: true, vertical_align: "center", mobile_only: false, tight_padding: true };
     }
 
     setConfig(c) {
@@ -4568,7 +4575,7 @@
 
     disconnectedCallback() {
       clearInterval(this._t);
-      applyFaewoxKioskChrome(false, false, false, false);
+      applyFaewoxKioskChrome(false, false, false, "top");
     }
 
     getCardSize() {
@@ -4583,13 +4590,19 @@
       return new URLSearchParams(window.location.search).get("edit") === "1";
     }
 
+    _vAlign() {
+      const c = this._config || {};
+      if (c.vertical_align) return c.vertical_align;
+      return c.center_vertically ? "center" : "top";
+    }
+
     _apply() {
       const c = this._config || {};
       if (c.mobile_only && window.innerWidth > 960) {
-        applyFaewoxKioskChrome(false, false, false, false);
+        applyFaewoxKioskChrome(false, false, false, "top");
         return;
       }
-      applyFaewoxKioskChrome(c.hide_header !== false, c.hide_sidebar !== false, c.tight_padding !== false, Boolean(c.center_vertically));
+      applyFaewoxKioskChrome(c.hide_header !== false, c.hide_sidebar !== false, c.tight_padding !== false, this._vAlign());
     }
 
     _render() {
@@ -4602,10 +4615,12 @@
       }
       this.style.display = "block";
       const c = this._config || {};
+      const va = this._vAlign();
+      const vaLabel = va === "center" ? (en ? "Align: Center" : "Hiza: Orta") : va === "bottom" ? (en ? "Align: Bottom" : "Hiza: Aşağı") : en ? "Align: Top" : "Hiza: Yukarı";
       const flags = [
         c.hide_header !== false ? (en ? "Header Hidden" : "Üst Bar Gizli") : null,
         c.hide_sidebar !== false ? (en ? "Sidebar Hidden" : "Sol Menü Gizli") : null,
-        c.center_vertically ? (en ? "Centered" : "Dikey Ortala") : null,
+        vaLabel,
         c.mobile_only ? (en ? "Mobile Only" : "Sadece Mobil") : null,
       ]
         .filter(Boolean)
@@ -4621,9 +4636,20 @@
 
   const FaewoxKioskModeEditor = makeSimpleEditor(
     [
+      {
+        key: "vertical_align",
+        label: "Bölümlerin Dikey Hizalaması",
+        label_en: "Vertical Section Alignment",
+        kind: "select",
+        def: "center",
+        options: [
+          { value: "top", label: "Yukarı (Varsayılan)", label_en: "Top (Default)" },
+          { value: "center", label: "Orta", label_en: "Center" },
+          { value: "bottom", label: "Aşağı", label_en: "Bottom" },
+        ],
+      },
       { key: "hide_header", label: "HA Üst Başlığı ('Evim') Gizle", label_en: "Hide HA Top Header", kind: "bool", def: true },
       { key: "hide_sidebar", label: "HA Sol Menüyü Gizle", label_en: "Hide HA Sidebar", kind: "bool", def: true },
-      { key: "center_vertically", label: "Bölümleri Dikey Ortala (Sağ/Sol Dengele)", label_en: "Center Sections Vertically", kind: "bool", def: true },
       { key: "tight_padding", label: "Kenar Boşluklarını Daralt (Kiosk Ekran Dolumu)", label_en: "Tighten View Margins (More Screen Space)", kind: "bool", def: true },
       { key: "mobile_only", label: "Sadece Mobil / Küçük Ekranda Uygula (<= 960px)", label_en: "Mobile / Small Screen Only (<= 960px)", kind: "bool", def: false },
     ],
